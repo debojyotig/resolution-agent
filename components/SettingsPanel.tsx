@@ -25,7 +25,18 @@ interface SettingsPanelProps {
   className?: string;
 }
 
+interface CustomEndpointStatus {
+  baseURL: string;
+  apiVersion: string;
+  modelDeploymentName: string;
+  oauth2TokenUrl: string;
+  hasOAuth2ClientId: boolean;
+  hasOAuth2ClientSecret: boolean;
+  oauth2Scope?: string;
+}
+
 interface ConfigStatus {
+  llmProvider: string;
   mcpServerPath: string;
   anthropicModel: string;
   openaiModel: string;
@@ -35,6 +46,7 @@ interface ConfigStatus {
   hasAnthropicKey: boolean;
   hasOpenAIKey: boolean;
   logLevel: string;
+  customEndpoint?: CustomEndpointStatus | null;
 }
 
 export function SettingsPanel({ className }: SettingsPanelProps) {
@@ -207,6 +219,104 @@ export function SettingsPanel({ className }: SettingsPanelProps) {
         </div>
 
         <Separator />
+
+        {/* Custom LLM Endpoint (only shown when provider is 'custom') */}
+        {config.llmProvider === 'custom' && config.customEndpoint && (
+          <>
+            <div className="space-y-3">
+              <Label className="text-base font-semibold">Custom LLM Endpoint</Label>
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="custom-base-url" className="text-sm text-muted-foreground">
+                    Base URL
+                  </Label>
+                  <Input
+                    id="custom-base-url"
+                    value={config.customEndpoint.baseURL}
+                    disabled
+                    className="bg-muted font-mono text-xs"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="custom-api-version" className="text-sm text-muted-foreground">
+                    API Version
+                  </Label>
+                  <Input
+                    id="custom-api-version"
+                    value={config.customEndpoint.apiVersion}
+                    disabled
+                    className="bg-muted"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="custom-model-deployment" className="text-sm text-muted-foreground">
+                    Model Deployment Name
+                  </Label>
+                  <Input
+                    id="custom-model-deployment"
+                    value={config.customEndpoint.modelDeploymentName}
+                    disabled
+                    className="bg-muted"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="custom-oauth2-url" className="text-sm text-muted-foreground">
+                    OAuth2 Token URL
+                  </Label>
+                  <Input
+                    id="custom-oauth2-url"
+                    value={config.customEndpoint.oauth2TokenUrl}
+                    disabled
+                    className="bg-muted font-mono text-xs"
+                  />
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-muted-foreground">OAuth2 Client ID</span>
+                  {config.customEndpoint.hasOAuth2ClientId ? (
+                    <Badge variant="default" className="bg-green-600">
+                      <CheckCircle className="w-3 h-3 mr-1" />
+                      Configured
+                    </Badge>
+                  ) : (
+                    <Badge variant="destructive">
+                      <XCircle className="w-3 h-3 mr-1" />
+                      Missing
+                    </Badge>
+                  )}
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-muted-foreground">OAuth2 Client Secret</span>
+                  {config.customEndpoint.hasOAuth2ClientSecret ? (
+                    <Badge variant="default" className="bg-green-600">
+                      <CheckCircle className="w-3 h-3 mr-1" />
+                      Configured
+                    </Badge>
+                  ) : (
+                    <Badge variant="destructive">
+                      <XCircle className="w-3 h-3 mr-1" />
+                      Missing
+                    </Badge>
+                  )}
+                </div>
+                {config.customEndpoint.oauth2Scope && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="custom-oauth2-scope" className="text-sm text-muted-foreground">
+                      OAuth2 Scope
+                    </Label>
+                    <Input
+                      id="custom-oauth2-scope"
+                      value={config.customEndpoint.oauth2Scope}
+                      disabled
+                      className="bg-muted font-mono text-xs"
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <Separator />
+          </>
+        )}
 
         {/* Application Info */}
         <div className="space-y-3">
