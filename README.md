@@ -1,94 +1,150 @@
 # Resolution Agent
 
-**Status**: Design Phase Complete
+**Status**: Design Phase Complete (Hybrid Architecture v2.0)
 **Version**: 0.1.0 (Pre-release)
+**Architecture**: Simplified MVP First → Add Complexity When Needed
 
 ---
 
 ## Overview
 
-The **Resolution Agent** is a configurable AI-powered assistant designed to autonomously investigate and resolve IT/DevOps incidents. Built on top of the Model Context Protocol (MCP), it leverages the supply-chain-api-mcp server to interact with external APIs, learn from successful resolutions, and continuously improve its problem-solving capabilities.
+The **Resolution Agent** is a **general-purpose AI assistant** built on the Model Context Protocol (MCP) for API exploration, data correlation, and pattern discovery. It uses supply-chain-api-mcp to interact with external APIs and learn from successful interactions.
+
+### 🎯 Design Philosophy
+
+**Start Simple, Add Complexity When Needed**
+
+After researching Anthropic's production customer-support-agent implementation, we adopted a **hybrid approach**:
+- **Phase 1 (Week 1)**: Vercel AI SDK only for multi-step reasoning (NO LangGraph)
+- **Phase 2 (Future)**: Add LangGraph only when stateful workflows with approval gates are needed
 
 ### Key Features
 
-- 🚀 **Self-Contained Local Setup**: Single command to start MCP server + agent backend + web UI
-- 🤖 **Modern AI Stack**: LangGraph for workflows, Vercel AI SDK for LLM integration
+- 🚀 **Self-Contained Local Setup**: Single command (`npm run dev`) to start everything
+- 🤖 **Simplified AI Stack**: Vercel AI SDK for multi-step tool calling (Phase 1), LangGraph later (Phase 2)
 - 🔌 **Multi-LLM Support**: OpenAI, Anthropic Claude, Azure OpenAI (configurable)
-- 💬 **Browser-Based UI**: React chat interface with real-time streaming
-- ✅ **Level 2 Autonomy**: Suggests actions, waits for human approval
-- 🧠 **Pattern Learning**: Learns from successful resolutions to improve over time
+- 💬 **Browser-Based UI**: Custom shadcn/ui chat interface with real-time streaming
+- 🔧 **General-Purpose**: API exploration and data correlation, not just IT/DevOps
+- 🧠 **Pattern Learning**: Learns from successful patterns to improve over time
+- 🎨 **Based on Production Template**: Cloned from Anthropic's customer-support-agent
 
 ---
 
 ## Current Status
 
-### ✅ Design Phase Complete
+### ✅ Design Phase Complete (v2.0 - Hybrid Architecture)
 
-Comprehensive design documentation has been created:
+**Latest Update**: October 20, 2025 - Architectural pivot to hybrid approach
 
-- **DESIGN.md** - Architecture, technology choices, design rationale
-- **IMPLEMENTATION_PLAN.md** - Detailed 3-phase roadmap with tasks and timelines
-- **ARCHITECTURE.md** - Technical deep-dive with code examples and API specs
-- **WORKFLOWS.md** - IT/DevOps workflow definitions (4 workflows in YAML)
-- **DEVELOPMENT_GUIDE.md** - Setup instructions, running locally, testing, debugging
-- **SESSION_RESUME_GUIDE.md** - Context for AI agents resuming work
+Comprehensive design documentation has been created and updated:
 
-**Total**: ~5,500 lines of comprehensive documentation
+- [DESIGN.md](./docs/DESIGN.md) - Architecture, hybrid approach, technology choices
+- [IMPLEMENTATION_PLAN.md](./docs/IMPLEMENTATION_PLAN.md) - Detailed 3-phase roadmap (Phase 1: 1 week)
+- [ARCHITECTURE.md](./docs/ARCHITECTURE.md) - Technical deep-dive with MCP conversion process
+- [WORKFLOWS.md](./docs/WORKFLOWS.md) - IT/DevOps workflows (Phase 2, not Phase 1)
+- [DEVELOPMENT_GUIDE.md](./docs/DEVELOPMENT_GUIDE.md) - Setup instructions (single command)
+- [SESSION_RESUME_GUIDE.md](./docs/SESSION_RESUME_GUIDE.md) - Context for AI agents
+
+**Checkpoints**:
+- [RESOLUTION-AGENT-DESIGN.md](./checkpoints/RESOLUTION-AGENT-DESIGN.md) - Original LangGraph-first design (Oct 19)
+- [HYBRID-ARCHITECTURE-v2.0.md](./checkpoints/HYBRID-ARCHITECTURE-v2.0.md) - Current hybrid approach (Oct 20)
+
+**Progress Tracking**: [IMPLEMENTATION_PROGRESS.json](./IMPLEMENTATION_PROGRESS.json)
+
+**Total**: ~233,000 characters of comprehensive documentation
 
 ### 🔄 Implementation Phase: Not Started
 
-The codebase has not been created yet. See [docs/IMPLEMENTATION_PLAN.md](./docs/IMPLEMENTATION_PLAN.md) for the phased implementation roadmap.
+The codebase has not been created yet. **Next step**: Clone customer-support-agent template and begin Phase 1 (1 week MVP).
+
+See [IMPLEMENTATION_PLAN.md](./docs/IMPLEMENTATION_PLAN.md) for detailed day-by-day tasks.
 
 ---
 
 ## Technology Stack
 
-Based on latest 2025 frameworks:
+### Phase 1 MVP (Week 1)
+
+Based on Anthropic's customer-support-agent template:
 
 | Component | Technology | Why |
 |-----------|-----------|-----|
-| **Agent Framework** | LangGraph v0.3+ | Production-ready, best state management |
-| **LLM Integration** | Vercel AI SDK v5 | Multi-provider, native tool calling |
-| **MCP Client** | @modelcontextprotocol/sdk | Official TypeScript SDK |
-| **UI Framework** | assistant-ui | Purpose-built for AI agents |
-| **Web Framework** | Next.js 15 | SSR, React 19 support |
-| **Backend** | Express | Simple HTTP API |
-| **Runtime** | Node.js 20+ | Modern JavaScript |
+| **LLM Integration** | Vercel AI SDK v5 (`ai` package) | Multi-provider, native tool calling, streaming, `maxSteps` |
+| **MCP Client** | @modelcontextprotocol/sdk | Official TypeScript SDK for stdio transport |
+| **UI Components** | shadcn/ui | Customizable, accessible (same as customer-support-agent) |
+| **Web Framework** | Next.js 15 | App router, API routes, React 19, SSR |
+| **Schema Validation** | Zod | Runtime type checking for tool parameters |
+| **Runtime** | Node.js 20+ | Modern JavaScript runtime |
+| **Logging** | Winston | Structured logging for MCP client |
+
+### Phase 2 (Future - When Needed)
+
+| Component | Technology | When to Add |
+|-----------|-----------|-------------|
+| **Agent Framework** | LangGraph v0.3+ | When complex stateful workflows needed |
+| **UI Framework** | assistant-ui (optional) | When LangGraph workflow visualization needed |
+
+**Decision Criteria**: Only add LangGraph when you need stateful workflows with human approval gates.
 
 ---
 
 ## Architecture
 
+### Phase 1 Simplified Architecture
+
 ```
 Browser (localhost:3000)
-  └─ assistant-ui + Next.js
-      ↓ HTTP/WebSocket
-Agent Backend (localhost:4000)
-  └─ Express API
-      ├─ LangGraph workflows
-      ├─ Vercel AI SDK (OpenAI/Claude/Azure)
-      └─ MCP Client
-          ↓ stdio transport
+  └─ Next.js 15 App + shadcn/ui
+      ↓ HTTP (fetch)
+Next.js API Route (/api/chat)
+  └─ Vercel AI SDK streamText
+      ├─ Model: Claude/GPT-4
+      ├─ Tools: MCP tools converted to Vercel format
+      └─ MCP Client (stdio)
+          ↓ stdio transport (child process)
 supply-chain-api-mcp Server
   └─ 8 MCP tools + Pattern Learning
 ```
 
+**Key Innovation**: Three-layer MCP conversion process (JSON Schema → Zod → Vercel AI SDK)
+
+### Phase 2 Architecture (Future)
+
+When LangGraph is added, the architecture will include:
+- Stateful workflow orchestration
+- Human approval gates
+- Workflow visualization UI
+
 ---
 
-## IT/DevOps Workflows
+## Use Cases
 
-The agent includes 4 pre-built workflows:
+### Phase 1: General-Purpose Conversations
 
-1. **Service Down Investigation** - Diagnose unreachable services
+Instead of predefined workflows, Phase 1 supports **free-flow conversation** for:
+
+- **API Exploration**: "Show me all available services in the supply-chain API"
+- **Data Correlation**: "Compare member accumulator data across services X and Y - are there discrepancies?"
+- **Pattern Discovery**: "Search for learned patterns related to authentication issues"
+- **Multi-step Investigation**: Agent automatically uses multiple tools via `maxSteps: 10`
+- **GitHub Search**: "Search my private org's codebase for examples of calling the members API"
+
+The agent uses multi-step reasoning to chain tool calls automatically without predefined workflows.
+
+### Phase 2: IT/DevOps Workflows (Future)
+
+When LangGraph is added in Phase 2, these stateful workflows will be available:
+
+1. **Service Down Investigation** - Diagnose unreachable services with approval gates
 2. **API Performance Degradation** - Investigate slow/timeout issues
 3. **Authentication Failure Diagnosis** - Resolve 401/403 errors
 4. **Data Error Investigation** - Fix incorrect/missing data
 
-Each workflow uses:
+Each Phase 2 workflow will include:
 - LLM-powered reasoning and analysis
 - MCP tools for API interactions
 - Pattern learning for continuous improvement
-- Human-in-the-loop approvals for safety
+- Human-in-the-loop approval gates for safety
 
 ---
 
@@ -110,55 +166,73 @@ All design documentation is in the [`docs/`](./docs) directory:
 **Note**: Implementation has not started yet. The following will be available after Phase 1:
 
 ```bash
-# Clone the repository
-git clone <repository-url>
+# Clone customer-support-agent template (Day 1, Task 1.1)
+git clone https://github.com/anthropics/claude-quickstarts.git temp
+cp -r temp/customer-support-agent resolution-agent
+rm -rf temp
 cd resolution-agent
+
+# Install additional dependencies
+npm install @modelcontextprotocol/sdk winston
 
 # Copy environment variables
 cp .env.example .env
-# Edit .env with your API keys
+# Edit .env with your API keys and MCP server path
 
-# Install dependencies
-npm install
-
-# Start everything (MCP server + agent + UI)
-./scripts/start.sh
+# Start development server (single command!)
+npm run dev
 
 # Open browser to http://localhost:3000
 ```
+
+**Key Difference from Original Plan**: No separate Express server, no `./scripts/start.sh` needed. Just `npm run dev`!
 
 ---
 
 ## Implementation Roadmap
 
-### Phase 1: MVP Foundation (2 weeks)
+### Phase 1: Simplified MVP (1 Week / ~46 Hours)
 
-- Project scaffolding
-- MCP client integration
-- Vercel AI SDK setup
-- LangGraph agent setup
-- Express API server
-- Next.js + assistant-ui
-- Service Down workflow
-- Integration testing
+**Timeline**: 5-7 days
 
-**Deliverable**: Demo-able MVP with one working workflow
+**What We Build**:
+- ✅ Project scaffolding (clone customer-support-agent)
+- ✅ MCP client integration (stdio transport)
+- ✅ JSON Schema → Zod → Vercel AI SDK conversion
+- ✅ Chat UI with shadcn/ui
+- ✅ General-purpose conversations
+- ✅ Multi-step tool usage (`maxSteps: 10`)
+- ✅ Integration testing
 
-### Phase 2: Enhanced Workflows (1 week)
+**What We DON'T Build** (deferred to Phase 2):
+- ❌ LangGraph workflows
+- ❌ Express backend server
+- ❌ assistant-ui framework
+- ❌ Approval gates
+- ❌ YAML workflow definitions
 
-- 3 additional workflows
-- Pattern learning integration
-- Workflow visualization
-- UI enhancements
+**Deliverable**: Demo-able general-purpose agent with free-flow conversation and MCP integration
 
-### Phase 3: Advanced Features (2 weeks)
+### Phase 2: LangGraph Integration (1-2 Weeks - When Needed)
+
+**Prerequisites**: Only start when you need stateful workflows with approval gates
+
+- LangGraph setup and state management
+- IT/DevOps workflows with human approval
+- Workflow visualization UI
+- Pattern learning enhancement
+
+### Phase 3: Production Features (2-3 Weeks - Future)
+
+**Prerequisites**: Phase 2 completed
 
 - Multi-agent collaboration
-- Slack bot integration
-- Resolution analytics
-- Workflow configuration UI
+- Slack/Teams bot integration
+- Resolution history & analytics dashboard
+- Dynamic workflow configuration UI
+- Deployment & security (Vercel, auth, RBAC)
 
-See [IMPLEMENTATION_PLAN.md](./docs/IMPLEMENTATION_PLAN.md) for detailed tasks.
+See [IMPLEMENTATION_PLAN.md](./docs/IMPLEMENTATION_PLAN.md) for detailed day-by-day tasks.
 
 ---
 
@@ -197,5 +271,6 @@ This project is in the design phase. Implementation will begin soon. Check back 
 
 ---
 
-**Last Updated**: 2025-10-19
-**Status**: Design Complete, Implementation Not Started
+**Last Updated**: 2025-10-20
+**Architecture Version**: v2.0 (Hybrid)
+**Status**: Design Phase Complete, Ready for Phase 1 Implementation
