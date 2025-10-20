@@ -3,7 +3,21 @@
  * Reads from environment variables with sensible defaults
  */
 
-export type LLMProvider = "anthropic" | "openai";
+export type LLMProvider = "anthropic" | "openai" | "custom";
+
+/**
+ * Custom OAuth2-protected LLM endpoint configuration
+ * For enterprise deployments with Azure OpenAI-compatible gateways
+ */
+export interface CustomEndpointConfig {
+  baseURL: string;
+  apiVersion: string;
+  modelDeploymentName: string;
+  oauth2TokenUrl: string;
+  oauth2ClientId: string;
+  oauth2ClientSecret: string;
+  oauth2Scope?: string;
+}
 
 export interface AppSettings {
   // LLM Configuration
@@ -11,6 +25,9 @@ export interface AppSettings {
   anthropicModel: string;
   openaiModel: string;
   maxSteps: number;
+
+  // Custom Endpoint Configuration (optional)
+  customEndpoint?: CustomEndpointConfig;
 
   // MCP Configuration
   mcpServerPath: string;
@@ -30,7 +47,7 @@ export interface AppSettings {
  * @returns AppSettings object with all configuration
  */
 export function getSettings(): AppSettings {
-  return {
+  const settings: AppSettings = {
     // LLM Configuration
     llmProvider: (process.env.LLM_PROVIDER as LLMProvider) || "anthropic",
     anthropicModel:
@@ -57,6 +74,21 @@ export function getSettings(): AppSettings {
     // Logging
     logLevel: process.env.LOG_LEVEL || "info",
   };
+
+  // Add custom endpoint configuration if provider is 'custom'
+  if (settings.llmProvider === "custom") {
+    settings.customEndpoint = {
+      baseURL: process.env.CUSTOM_LLM_BASE_URL || "",
+      apiVersion: process.env.CUSTOM_LLM_API_VERSION || "2024-02-01",
+      modelDeploymentName: process.env.CUSTOM_LLM_MODEL_DEPLOYMENT || "",
+      oauth2TokenUrl: process.env.OAUTH2_TOKEN_URL || "",
+      oauth2ClientId: process.env.OAUTH2_CLIENT_ID || "",
+      oauth2ClientSecret: process.env.OAUTH2_CLIENT_SECRET || "",
+      oauth2Scope: process.env.OAUTH2_SCOPE,
+    };
+  }
+
+  return settings;
 }
 
 /**
@@ -72,27 +104,51 @@ export function validateSettings(): void {
     errors.push("MCP_SERVER_PATH is required");
   }
 
-  // Validate at least one API key is set
-  const hasAnthropicKey = !!process.env.ANTHROPIC_API_KEY;
-  const hasOpenAIKey = !!process.env.OPENAI_API_KEY;
+  // Validate provider-specific configuration
+  if (settings.llmProvider === "custom") {
+    // Validate custom endpoint configuration
+    if (!settings.customEndpoint) {
+      errors.push("Custom endpoint configuration required when LLM_PROVIDER='custom'");
+    } else {
+      if (!settings.customEndpoint.baseURL) {
+        errors.push("CUSTOM_LLM_BASE_URL is required for custom provider");
+      }
+      if (!settings.customEndpoint.modelDeploymentName) {
+        errors.push("CUSTOM_LLM_MODEL_DEPLOYMENT is required for custom provider");
+      }
+      if (!settings.customEndpoint.oauth2TokenUrl) {
+        errors.push("OAUTH2_TOKEN_URL is required for custom provider");
+      }
+      if (!settings.customEndpoint.oauth2ClientId) {
+        errors.push("OAUTH2_CLIENT_ID is required for custom provider");
+      }
+      if (!settings.customEndpoint.oauth2ClientSecret) {
+        errors.push("OAUTH2_CLIENT_SECRET is required for custom provider");
+      }
+    }
+  } else {
+    // Validate at least one API key is set for standard providers
+    const hasAnthropicKey = !!process.env.ANTHROPIC_API_KEY;
+    const hasOpenAIKey = !!process.env.OPENAI_API_KEY;
 
-  if (!hasAnthropicKey && !hasOpenAIKey) {
-    errors.push(
-      "At least one API key is required (ANTHROPIC_API_KEY or OPENAI_API_KEY)"
-    );
-  }
+    if (!hasAnthropicKey && !hasOpenAIKey) {
+      errors.push(
+        "At least one API key is required (ANTHROPIC_API_KEY or OPENAI_API_KEY)"
+      );
+    }
 
-  // Validate provider matches available key
-  if (settings.llmProvider === "anthropic" && !hasAnthropicKey) {
-    errors.push(
-      "LLM_PROVIDER is set to 'anthropic' but ANTHROPIC_API_KEY is not set"
-    );
-  }
+    // Validate provider matches available key
+    if (settings.llmProvider === "anthropic" && !hasAnthropicKey) {
+      errors.push(
+        "LLM_PROVIDER is set to 'anthropic' but ANTHROPIC_API_KEY is not set"
+      );
+    }
 
-  if (settings.llmProvider === "openai" && !hasOpenAIKey) {
-    errors.push(
-      "LLM_PROVIDER is set to 'openai' but OPENAI_API_KEY is not set"
-    );
+    if (settings.llmProvider === "openai" && !hasOpenAIKey) {
+      errors.push(
+        "LLM_PROVIDER is set to 'openai' but OPENAI_API_KEY is not set"
+      );
+    }
   }
 
   // Validate maxSteps is reasonable

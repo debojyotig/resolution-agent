@@ -817,6 +817,216 @@ export function SettingsPanel() {
 
 ---
 
+### Task 1.11: Custom LLM Endpoint Configuration (Day 4 - Evening)
+
+**Objective**: Add support for OAuth2-protected Azure OpenAI-compatible custom endpoints for enterprise deployments.
+
+**Background**: Many enterprises expose LLMs via custom gateways protected by OAuth2 authentication. This task implements support for these endpoints following the Azure OpenAI API format.
+
+**File**: `lib/llm-client.ts` (OAuth2 client wrapper):
+```typescript
+import { createAzure } from '@ai-sdk/azure';
+
+export interface OAuth2Config {
+  tokenUrl: string;
+  clientId: string;
+  clientSecret: string;
+  scope?: string;
+}
+
+export interface CustomLLMEndpoint {
+  baseURL: string;
+  apiVersion: string;
+  modelDeploymentName: string;
+  oauth2: OAuth2Config;
+}
+
+export async function getOAuth2Token(config: OAuth2Config): Promise<string> {
+  const params = new URLSearchParams({
+    grant_type: 'client_credentials',
+    client_id: config.clientId,
+    client_secret: config.clientSecret,
+    scope: config.scope || '',
+  });
+
+  const response = await fetch(config.tokenUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: params.toString(),
+  });
+
+  if (!response.ok) {
+    throw new Error(`OAuth2 token fetch failed: ${response.statusText}`);
+  }
+
+  const data = await response.json();
+  return data.access_token;
+}
+
+export async function createCustomLLMClient(config: CustomLLMEndpoint) {
+  const accessToken = await getOAuth2Token(config.oauth2);
+
+  return createAzure({
+    baseURL: config.baseURL,
+    apiKey: accessToken,
+    apiVersion: config.apiVersion,
+  })(config.modelDeploymentName);
+}
+```
+
+**File**: `config/settings.ts` (update to include custom endpoint):
+```typescript
+export interface CustomEndpointConfig {
+  baseURL: string;
+  apiVersion: string;
+  modelDeploymentName: string;
+  oauth2TokenUrl: string;
+  oauth2ClientId: string;
+  oauth2ClientSecret: string;
+  oauth2Scope?: string;
+}
+
+export interface AppSettings {
+  llmProvider: 'openai' | 'anthropic' | 'custom';
+  // ... existing fields
+  customEndpoint?: CustomEndpointConfig;
+}
+
+export function getSettings(): AppSettings {
+  const settings: AppSettings = {
+    llmProvider: (process.env.LLM_PROVIDER as any) || 'anthropic',
+    // ... existing settings
+  };
+
+  if (settings.llmProvider === 'custom') {
+    settings.customEndpoint = {
+      baseURL: process.env.CUSTOM_LLM_BASE_URL || '',
+      apiVersion: process.env.CUSTOM_LLM_API_VERSION || '2024-02-01',
+      modelDeploymentName: process.env.CUSTOM_LLM_MODEL_DEPLOYMENT || '',
+      oauth2TokenUrl: process.env.OAUTH2_TOKEN_URL || '',
+      oauth2ClientId: process.env.OAUTH2_CLIENT_ID || '',
+      oauth2ClientSecret: process.env.OAUTH2_CLIENT_SECRET || '',
+      oauth2Scope: process.env.OAUTH2_SCOPE,
+    };
+  }
+
+  return settings;
+}
+```
+
+**File**: `app/api/chat/route.ts` (update to support custom provider):
+```typescript
+import { streamText } from 'ai';
+import { anthropic } from '@ai-sdk/anthropic';
+import { openai } from '@ai-sdk/openai';
+import { getAllVercelTools } from '@/lib/mcp-to-vercel';
+import { createCustomLLMClient } from '@/lib/llm-client';
+import { getSettings } from '@/config/settings';
+
+export async function POST(req: Request) {
+  const { messages, provider = 'anthropic', modelId } = await req.json();
+  const tools = await getAllVercelTools();
+  const settings = getSettings();
+
+  let model;
+
+  if (provider === 'custom') {
+    if (!settings.customEndpoint) {
+      throw new Error('Custom endpoint configuration required');
+    }
+    model = await createCustomLLMClient(settings.customEndpoint);
+  } else if (provider === 'openai') {
+    model = openai(modelId || settings.openaiModel);
+  } else {
+    model = anthropic(modelId || settings.anthropicModel);
+  }
+
+  const result = await streamText({
+    model,
+    system: systemPrompt,
+    messages,
+    tools,
+    maxSteps: settings.maxSteps,
+  });
+
+  return result.toDataStreamResponse();
+}
+```
+
+**Tests** (`tests/unit/llm-client.test.ts`):
+```typescript
+import { describe, it, expect, vi } from 'vitest';
+import { getOAuth2Token, createCustomLLMClient } from '@/lib/llm-client';
+
+describe('LLM Client - OAuth2', () => {
+  it('should fetch OAuth2 token', async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ access_token: 'mock-token-123' }),
+    });
+
+    const token = await getOAuth2Token({
+      tokenUrl: 'https://auth.example.com/token',
+      clientId: 'test-client',
+      clientSecret: 'test-secret',
+      scope: 'api.read',
+    });
+
+    expect(token).toBe('mock-token-123');
+  });
+
+  it('should throw error on failed token fetch', async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      statusText: 'Unauthorized',
+    });
+
+    await expect(
+      getOAuth2Token({
+        tokenUrl: 'https://auth.example.com/token',
+        clientId: 'bad-client',
+        clientSecret: 'bad-secret',
+      })
+    ).rejects.toThrow('OAuth2 token fetch failed');
+  });
+});
+```
+
+**Environment Variables** (`.env.example` update):
+```bash
+# Custom OAuth2-Protected LLM Endpoint (optional)
+LLM_PROVIDER=custom
+CUSTOM_LLM_BASE_URL=https://your-org.openai.azure.com
+CUSTOM_LLM_API_VERSION=2024-02-01
+CUSTOM_LLM_MODEL_DEPLOYMENT=gpt-4-deployment
+
+# OAuth2 Configuration
+OAUTH2_TOKEN_URL=https://your-org.auth.com/oauth2/token
+OAUTH2_CLIENT_ID=your-client-id
+OAUTH2_CLIENT_SECRET=your-client-secret
+OAUTH2_SCOPE=https://cognitiveservices.azure.com/.default
+```
+
+**UI Integration** (`components/SettingsPanel.tsx` update):
+- Add "Custom Endpoint" section showing:
+  - Base URL
+  - API Version
+  - Model Deployment Name
+  - OAuth2 Token URL
+  - OAuth2 configured status (✅/❌)
+
+**Acceptance Criteria**:
+- OAuth2 token fetching works correctly
+- Custom endpoint clients created successfully
+- Chat API supports 'custom' provider
+- Settings panel displays custom endpoint config
+- Unit tests pass
+- Documentation updated with enterprise setup guide
+
+**Estimated Time**: 4 hours
+
+---
+
 ### Task 1.8: Integration Testing & General-Purpose Use Cases (Day 5)
 
 **Objective**: Test end-to-end chat flow and validate general-purpose use cases.

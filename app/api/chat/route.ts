@@ -2,6 +2,8 @@ import { streamText } from 'ai';
 import { anthropic } from '@ai-sdk/anthropic';
 import { openai } from '@ai-sdk/openai';
 import { getAllVercelTools } from '@/lib/mcp-to-vercel';
+import { createCustomLLMClient } from '@/lib/llm-client';
+import { getSettings } from '@/config/settings';
 
 /**
  * Resolution Agent Chat API Route
@@ -84,7 +86,7 @@ Remember: You can make up to 10 consecutive tool calls to complete a task. Use t
  * Request body:
  * {
  *   messages: Array<{role: 'user' | 'assistant', content: string}>,
- *   provider?: 'anthropic' | 'openai',
+ *   provider?: 'anthropic' | 'openai' | 'custom',
  *   modelId?: string
  * }
  */
@@ -116,10 +118,34 @@ export async function POST(req: Request) {
     console.log('[Chat API] MCP tools loaded:', Object.keys(tools));
 
     // Select model based on provider
-    const model =
-      provider === 'openai'
-        ? openai(modelId || process.env.OPENAI_MODEL || 'gpt-4-turbo')
-        : anthropic(modelId || process.env.ANTHROPIC_MODEL || 'claude-3-5-sonnet-20241022');
+    let model;
+
+    if (provider === 'custom') {
+      // Use custom OAuth2-protected endpoint
+      const settings = getSettings();
+
+      if (!settings.customEndpoint) {
+        throw new Error('Custom endpoint configuration required. Set LLM_PROVIDER=custom and configure CUSTOM_LLM_* environment variables.');
+      }
+
+      console.log('[Chat API] Creating custom LLM client...');
+      model = await createCustomLLMClient({
+        baseURL: settings.customEndpoint.baseURL,
+        apiVersion: settings.customEndpoint.apiVersion,
+        modelDeploymentName: settings.customEndpoint.modelDeploymentName,
+        oauth2: {
+          tokenUrl: settings.customEndpoint.oauth2TokenUrl,
+          clientId: settings.customEndpoint.oauth2ClientId,
+          clientSecret: settings.customEndpoint.oauth2ClientSecret,
+          scope: settings.customEndpoint.oauth2Scope,
+        },
+      });
+      console.log('[Chat API] Custom LLM client created successfully');
+    } else if (provider === 'openai') {
+      model = openai(modelId || process.env.OPENAI_MODEL || 'gpt-4-turbo');
+    } else {
+      model = anthropic(modelId || process.env.ANTHROPIC_MODEL || 'claude-3-5-sonnet-20241022');
+    }
 
     console.log('[Chat API] Using model:', provider, modelId || 'default');
 
