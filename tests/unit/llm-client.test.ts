@@ -3,6 +3,8 @@ import {
   getOAuth2Token,
   createCustomLLMClient,
   validateCustomEndpointConfig,
+  clearTokenCache,
+  getTokenCacheStats,
   type OAuth2Config,
   type CustomLLMEndpoint,
 } from '@/lib/llm-client';
@@ -13,6 +15,7 @@ global.fetch = vi.fn();
 describe('OAuth2 Client', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clearTokenCache(); // Clear cache before each test
   });
 
   afterEach(() => {
@@ -356,6 +359,229 @@ describe('OAuth2 Client', () => {
       expect(bodyParams.get('scope')).toBe(
         'https://cognitiveservices.azure.com/.default'
       );
+    });
+  });
+
+  describe('Token Caching', () => {
+    const mockConfig: OAuth2Config = {
+      tokenUrl: 'https://auth.example.com/oauth2/token',
+      clientId: 'cache-test-client',
+      clientSecret: 'cache-test-secret',
+      scope: 'test.scope',
+    };
+
+    it('should cache tokens and reuse them on subsequent calls', async () => {
+      const mockFetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          access_token: 'cached-token-12345',
+          expires_in: 3600,
+        }),
+      });
+      global.fetch = mockFetch;
+
+      // First call should fetch
+      const token1 = await getOAuth2Token(mockConfig);
+      expect(token1).toBe('cached-token-12345');
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+
+      // Second call should use cache (no additional fetch)
+      const token2 = await getOAuth2Token(mockConfig);
+      expect(token2).toBe('cached-token-12345');
+      expect(mockFetch).toHaveBeenCalledTimes(1); // Still only 1 call
+
+      // Third call should also use cache
+      const token3 = await getOAuth2Token(mockConfig);
+      expect(token3).toBe('cached-token-12345');
+      expect(mockFetch).toHaveBeenCalledTimes(1); // Still only 1 call
+    });
+
+    it('should fetch new token when cache expires', async () => {
+      // Mock Date.now to control time
+      const originalDateNow = Date.now;
+      const startTime = Date.now();
+      let currentTime = startTime;
+      Date.now = vi.fn(() => currentTime);
+
+      const mockFetch = vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            access_token: 'token-1',
+            expires_in: 700, // 11m40s
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            access_token: 'token-2',
+            expires_in: 3600,
+          }),
+        });
+      global.fetch = mockFetch;
+
+      // First call fetches and caches (expires at +700s, buffer kicks in at +400s)
+      const token1 = await getOAuth2Token(mockConfig);
+      expect(token1).toBe('token-1');
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+
+      // Move forward 300 seconds (still valid: 400s remaining > 300s buffer)
+      currentTime += 300 * 1000;
+
+      // Second call should use cache
+      const token1b = await getOAuth2Token(mockConfig);
+      expect(token1b).toBe('token-1');
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+
+      // Move forward to within buffer (450 seconds total, only 250s left < 300s buffer)
+      currentTime += 150 * 1000;
+
+      // Third call should fetch new token (within buffer window)
+      const token2 = await getOAuth2Token(mockConfig);
+      expect(token2).toBe('token-2');
+      expect(mockFetch).toHaveBeenCalledTimes(2); // New fetch happened
+
+      // Restore Date.now
+      Date.now = originalDateNow;
+    });
+
+    it('should use different cache entries for different configurations', async () => {
+      const mockFetch = vi.fn().mockImplementation(() =>
+        Promise.resolve({
+          ok: true,
+          json: async () => ({
+            access_token: `token-${Math.random()}`,
+            expires_in: 3600,
+          }),
+        })
+      );
+      global.fetch = mockFetch;
+
+      const config1 = {
+        tokenUrl: 'https://auth1.example.com/token',
+        clientId: 'client1',
+        clientSecret: 'secret1',
+      };
+
+      const config2 = {
+        tokenUrl: 'https://auth2.example.com/token',
+        clientId: 'client2',
+        clientSecret: 'secret2',
+      };
+
+      // Fetch tokens for both configs
+      const token1 = await getOAuth2Token(config1);
+      const token2 = await getOAuth2Token(config2);
+
+      expect(mockFetch).toHaveBeenCalledTimes(2); // Two different fetches
+      expect(token1).not.toBe(token2); // Different tokens
+
+      // Verify both are cached (no new fetches)
+      await getOAuth2Token(config1);
+      await getOAuth2Token(config2);
+      expect(mockFetch).toHaveBeenCalledTimes(2); // Still only 2 fetches
+    });
+
+    it('should clear cache when clearTokenCache is called', async () => {
+      const mockFetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          access_token: 'fresh-token',
+          expires_in: 3600,
+        }),
+      });
+      global.fetch = mockFetch;
+
+      // Fetch and cache token
+      await getOAuth2Token(mockConfig);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+
+      // Verify cache is used
+      await getOAuth2Token(mockConfig);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+
+      // Clear cache
+      clearTokenCache();
+
+      // Should fetch again after clearing
+      await getOAuth2Token(mockConfig);
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('should return cache statistics', async () => {
+      const mockFetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          access_token: 'stats-token',
+          expires_in: 3600,
+        }),
+      });
+      global.fetch = mockFetch;
+
+      // Initially empty cache
+      let stats = getTokenCacheStats();
+      expect(stats.size).toBe(0);
+      expect(stats.entries).toEqual([]);
+
+      // Fetch token to populate cache
+      await getOAuth2Token(mockConfig);
+
+      // Check stats
+      stats = getTokenCacheStats();
+      expect(stats.size).toBe(1);
+      expect(stats.entries.length).toBe(1);
+      expect(stats.entries[0].key).toContain('auth.example.com');
+      expect(stats.entries[0].key).toContain('cache-test-client');
+      expect(stats.entries[0].expiresIn).toBeGreaterThan(0);
+      expect(stats.entries[0].expiresIn).toBeLessThanOrEqual(3600);
+    });
+
+    it('should respect 5-minute expiry buffer', async () => {
+      const originalDateNow = Date.now;
+      const startTime = Date.now();
+      let currentTime = startTime;
+      Date.now = vi.fn(() => currentTime);
+
+      const mockFetch = vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            access_token: 'buffer-token-1',
+            expires_in: 600, // 10 minutes
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            access_token: 'buffer-token-2',
+            expires_in: 3600,
+          }),
+        });
+      global.fetch = mockFetch;
+
+      // Fetch token (expires in 10 minutes = 600s)
+      const token1 = await getOAuth2Token(mockConfig);
+      expect(token1).toBe('buffer-token-1');
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+
+      // Move forward 200 seconds (still outside 5-min buffer: 400s remaining > 300s buffer)
+      currentTime += 200 * 1000;
+
+      const token2 = await getOAuth2Token(mockConfig);
+      expect(token2).toBe('buffer-token-1'); // Still cached
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+
+      // Move forward to within buffer (350 seconds total, only 250s left < 300s buffer)
+      currentTime += 150 * 1000;
+
+      const token3 = await getOAuth2Token(mockConfig);
+      expect(token3).toBe('buffer-token-2'); // New fetch due to buffer
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+
+      // Restore Date.now
+      Date.now = originalDateNow;
     });
   });
 });
