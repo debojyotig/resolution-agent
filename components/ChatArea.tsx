@@ -115,6 +115,7 @@ function ChatArea() {
   const { messages, input, handleInputChange, handleSubmit, isLoading, error } =
     useChat({
       api: "/api/chat",
+      streamProtocol: "data",
       body: {
         provider: selectedModel.provider,
         modelId: selectedModel.id,
