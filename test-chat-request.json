@@ -1,0 +1,9 @@
+{
+  "messages": [
+    {
+      "role": "user",
+      "content": "Hello! Can you tell me what tools you have available?"
+    }
+  ],
+  "provider": "anthropic"
+}

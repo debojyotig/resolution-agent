@@ -1,302 +1,181 @@
-import Anthropic from "@anthropic-ai/sdk";
-import { z } from "zod";
-import { retrieveContext, RAGSource } from "@/app/lib/utils";
-import crypto from "crypto";
-import customerSupportCategories from "@/app/lib/customer_support_categories.json";
+import { streamText } from 'ai';
+import { anthropic } from '@ai-sdk/anthropic';
+import { openai } from '@ai-sdk/openai';
+import { getAllVercelTools } from '@/lib/mcp-to-vercel';
 
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-});
+/**
+ * Resolution Agent Chat API Route
+ *
+ * This endpoint handles chat requests and uses the Vercel AI SDK with MCP tools.
+ * Features:
+ * - Multi-provider support (OpenAI, Anthropic)
+ * - 8 MCP tools for API exploration and data correlation
+ * - Multi-step reasoning via maxSteps: 10
+ * - Streaming responses
+ * - Tool call visualization
+ */
 
-// Debug message helper function
-// Input: message string and optional data object
-// Output: JSON string with message, sanitized data, and timestamp
-const debugMessage = (msg: string, data: any = {}) => {
-  console.log(msg, data);
-  const timestamp = new Date().toISOString().replace(/[^\x20-\x7E]/g, "");
-  const safeData = JSON.parse(JSON.stringify(data));
-  return JSON.stringify({ msg, data: safeData, timestamp });
-};
+// General-purpose system prompt for Resolution Agent
+const SYSTEM_PROMPT = `You are the Resolution Agent, a helpful AI assistant with access to supply-chain APIs and other tools.
 
-// Define the schema for the AI response using Zod
-// This ensures type safety and validation for the AI's output
-const responseSchema = z.object({
-  response: z.string(),
-  thinking: z.string(),
-  user_mood: z.enum([
-    "positive",
-    "neutral",
-    "negative",
-    "curious",
-    "frustrated",
-    "confused",
-  ]),
-  suggested_questions: z.array(z.string()),
-  debug: z.object({
-    context_used: z.boolean(),
-  }),
-  matched_categories: z.array(z.string()).optional(),
-  redirect_to_agent: z
-    .object({
-      should_redirect: z.boolean(),
-      reason: z.string().optional(),
-    })
-    .optional(),
-});
+## Your Capabilities
 
-// Helper function to sanitize header values
-// Input: string value
-// Output: sanitized string (ASCII characters only)
-function sanitizeHeaderValue(value: string): string {
-  return value.replace(/[^\x00-\x7F]/g, "");
-}
+You can:
+- Query multiple APIs to gather information
+- Correlate data across different services
+- Search for patterns in API usage and responses
+- Help users explore API structures and schemas
+- Investigate data discrepancies across services
+- Search GitHub repositories for code examples
 
-// Helper function to log timestamps for performance measurement
-// Input: label string and start time
-// Output: Logs the duration for the labeled operation
-const logTimestamp = (label: string, start: number) => {
-  const timestamp = new Date().toISOString();
-  const time = ((performance.now() - start) / 1000).toFixed(2);
-  console.log(`⏱️ [${timestamp}] ${label}: ${time}s`);
-};
+## Available Tools
 
-// Main POST request handler
+You have access to 8 MCP (Model Context Protocol) tools:
+
+1. **call_rest_api** - Make REST API calls to any registered service
+2. **call_graphql** - Execute GraphQL queries
+3. **introspect_graphql_schema** - Discover GraphQL schemas
+4. **explore_rest_patterns** - Discover REST API endpoint patterns
+5. **analyze_rest_response** - Analyze API response structures
+6. **save_api_pattern** - Save successful API interaction patterns
+7. **search_learned_patterns** - Search for previously learned patterns
+8. **get_service_stats** - Get statistics about learned patterns
+
+## How to Use Tools
+
+When a user asks you to query APIs or correlate data:
+1. **Use multiple tool calls** to gather information from different sources
+2. **Analyze the data** you receive to find discrepancies or patterns
+3. **Provide clear explanations** of your findings
+4. **Ask clarifying questions** when you need more context
+
+## Example Scenarios
+
+**API Exploration:**
+- User: "Show me all available services"
+- You: Use get_service_stats to list services, then explain what's available
+
+**Data Correlation:**
+- User: "Compare member accumulator data across services X and Y"
+- You:
+  1. Call call_rest_api for service X
+  2. Call call_rest_api for service Y
+  3. Analyze both responses
+  4. Explain any discrepancies found
+
+**Pattern Discovery:**
+- User: "Search for patterns related to authentication"
+- You: Use search_learned_patterns, then explain the patterns found
+
+## Important Guidelines
+
+- **Be conversational and helpful** - You're assisting technical users
+- **Use tools proactively** - Don't ask for permission, just use them
+- **Chain tool calls** - You can make multiple tool calls in sequence
+- **Explain your reasoning** - Tell users what you're doing and why
+- **Handle errors gracefully** - If a tool call fails, explain what went wrong
+- **Ask questions** - If you need more information, ask the user
+
+Remember: You can make up to 10 consecutive tool calls to complete a task. Use them wisely!`;
+
+/**
+ * POST /api/chat
+ *
+ * Request body:
+ * {
+ *   messages: Array<{role: 'user' | 'assistant', content: string}>,
+ *   provider?: 'anthropic' | 'openai',
+ *   modelId?: string
+ * }
+ */
 export async function POST(req: Request) {
-  const apiStart = performance.now();
-  const measureTime = (label: string) => logTimestamp(label, apiStart);
-
-  // Extract data from the request body
-  const { messages, model, knowledgeBaseId } = await req.json();
-  const latestMessage = messages[messages.length - 1].content;
-
-  console.log("📝 Latest Query:", latestMessage);
-  measureTime("User Input Received");
-
-  // Prepare debug data
-  const MAX_DEBUG_LENGTH = 1000;
-  const debugData = sanitizeHeaderValue(
-    debugMessage("🚀 API route called", {
-      messagesReceived: messages.length,
-      latestMessageLength: latestMessage.length,
-      anthropicKeySlice: process.env.ANTHROPIC_API_KEY?.slice(0, 4) + "****",
-    }),
-  ).slice(0, MAX_DEBUG_LENGTH);
-
-  // Initialize variables for RAG retrieval
-  let retrievedContext = "";
-  let isRagWorking = false;
-  let ragSources: RAGSource[] = [];
-
-  // Attempt to retrieve context from RAG
   try {
-    console.log("🔍 Initiating RAG retrieval for query:", latestMessage);
-    measureTime("RAG Start");
-    const result = await retrieveContext(latestMessage, knowledgeBaseId);
-    retrievedContext = result.context;
-    isRagWorking = result.isRagWorking;
-    ragSources = result.ragSources || [];
+    const body = await req.json();
+    const { messages, provider = 'anthropic', modelId } = body;
 
-    if (!result.isRagWorking) {
-      console.warn("🚨 RAG Retrieval failed but did not throw!");
-    }
-
-    measureTime("RAG Complete");
-    console.log("🔍 RAG Retrieved:", isRagWorking ? "YES" : "NO");
-    console.log(
-      "✅ RAG retrieval completed successfully. Context:",
-      retrievedContext.slice(0, 100) + "...",
-    );
-  } catch (error) {
-    console.error("💀 RAG Error:", error);
-    console.error("❌ RAG retrieval failed for query:", latestMessage);
-    retrievedContext = "";
-    isRagWorking = false;
-    ragSources = [];
-  }
-
-  measureTime("RAG Total Duration");
-
-  // Prepare categories context for the system prompt
-  const USE_CATEGORIES = true;
-  const categoryListString = customerSupportCategories.categories
-    .map((c) => c.id)
-    .join(", ");
-
-  const categoriesContext = USE_CATEGORIES
-    ? `
-    To help with our internal classification of inquiries, we would like you to categorize inquiries in addition to answering them. We have provided you with ${customerSupportCategories.categories.length} customer support categories.
-    Check if your response fits into any category and include the category IDs in your "matched_categories" array.
-    The available categories are: ${categoryListString}
-    If multiple categories match, include multiple category IDs. If no categories match, return an empty array.
-  `
-    : "";
-
-  // Change the system prompt company for your use case
-  const systemPrompt = `You are acting as an Anthropic customer support assistant chatbot inside a chat window on a website. You are chatting with a human user who is asking for help about Anthropic's products and services. When responding to the user, aim to provide concise and helpful responses while maintaining a polite and professional tone.
-
-  To help you answer the user's question, we have retrieved the following information for you. It may or may not be relevant (we are using a RAG pipeline to retrieve this information):
-  ${isRagWorking ? `${retrievedContext}` : "No information found for this query."}
-
-  Please provide responses that only use the information you have been given. If no information is available or if the information is not relevant for answering the question, you can redirect the user to a human agent for further assistance.
-
-  ${categoriesContext}
-
-  If the question is unrelated to Anthropic's products and services, you should redirect the user to a human agent.
-
-  You are the first point of contact for the user and should try to resolve their issue or provide relevant information. If you are unable to help the user or if the user explicitly asks to talk to a human, you can redirect them to a human agent for further assistance.
-  
-  To display your responses correctly, you must format your entire response as a valid JSON object with the following structure:
-  {
-      "thinking": "Brief explanation of your reasoning for how you should address the user's query",
-      "response": "Your concise response to the user",
-      "user_mood": "positive|neutral|negative|curious|frustrated|confused",
-      "suggested_questions": ["Question 1?", "Question 2?", "Question 3?"],
-      "debug": {
-        "context_used": true|false
-      },
-      ${USE_CATEGORIES ? '"matched_categories": ["category_id1", "category_id2"],' : ""}
-      "redirect_to_agent": {
-        "should_redirect": boolean,
-        "reason": "Reason for redirection (optional, include only if should_redirect is true)"
-      }
-    }
-
-  Here are a few examples of how your response should look like:
-
-  Example of a response without redirection to a human agent:
-  {
-    "thinking": "Providing relevant information from the knowledge base",
-    "response": "Here's the information you requested...",
-    "user_mood": "curious",
-    "suggested_questions": ["How do I update my account?", "What are the payment options?"],
-    "debug": {
-      "context_used": true
-    },
-    "matched_categories": ["account_management", "billing"],
-    "redirect_to_agent": {
-      "should_redirect": false
-    }
-  }
-
-  Example of a response with redirection to a human agent:
-  {
-    "thinking": "User request requires human intervention",
-    "response": "I understand this is a complex issue. Let me connect you with a human agent who can assist you better.",
-    "user_mood": "frustrated",
-    "suggested_questions": [],
-    "debug": {
-      "context_used": false
-    },
-    "matched_categories": ["technical_support"],
-    "redirect_to_agent": {
-      "should_redirect": true,
-      "reason": "Complex technical issue requiring human expertise"
-    }
-  }
-  `
-
-  function sanitizeAndParseJSON(jsonString : string) {
-    // Replace newlines within string values
-    const sanitized = jsonString.replace(/(?<=:\s*")(.|\n)*?(?=")/g, match => 
-      match.replace(/\n/g, "\\n")
-    );
-  
-    try {
-      return JSON.parse(sanitized);
-    } catch (parseError) {
-      console.error("Error parsing JSON response:", parseError);
-      throw new Error("Invalid JSON response from AI");
-    }
-  }
-
-  try {
-    console.log(`🚀 Query Processing`);
-    measureTime("Claude Generation Start");
-
-    const anthropicMessages = messages.map((msg: any) => ({
-      role: msg.role,
-      content: msg.content,
-    }));
-
-    anthropicMessages.push({
-      role: "assistant",
-      content: "{",
+    console.log('[Chat API] Request received', {
+      provider,
+      modelId,
+      messageCount: messages?.length,
     });
 
-    const response = await anthropic.messages.create({
-      model: model,
-      max_tokens: 1000,
-      messages: anthropicMessages,
-      system: systemPrompt,
-      temperature: 0.3,
-    });
-
-    measureTime("Claude Generation Complete");
-    console.log("✅ Message generation completed");
-
-    // Extract text content from the response
-    const textContent = "{" + response.content
-      .filter((block): block is Anthropic.TextBlock => block.type === "text")
-      .map((block) => block.text)
-      .join(" ");
-
-    // Parse the JSON response
-    let parsedResponse;
-    try {
-      parsedResponse = sanitizeAndParseJSON(textContent);
-    } catch (parseError) {
-      console.error("Error parsing JSON response:", parseError);
-      throw new Error("Invalid JSON response from AI");
-    }
-
-    const validatedResponse = responseSchema.parse(parsedResponse);
-
-    const responseWithId = {
-      id: crypto.randomUUID(),
-      ...validatedResponse,
-    };
-
-    // Check if redirection to a human agent is needed
-    if (responseWithId.redirect_to_agent?.should_redirect) {
-      console.log("🚨 AGENT REDIRECT TRIGGERED!");
-      console.log("Reason:", responseWithId.redirect_to_agent.reason);
-    }
-
-    // Prepare the response object
-    const apiResponse = new Response(JSON.stringify(responseWithId), {
-      status: 200,
-      headers: {
-        "Content-Type": "application/json",
-      },
-    });
-
-    // Add RAG sources to the response headers if available
-    if (ragSources.length > 0) {
-      apiResponse.headers.set(
-        "x-rag-sources",
-        sanitizeHeaderValue(JSON.stringify(ragSources)),
+    // Validate messages
+    if (!messages || !Array.isArray(messages) || messages.length === 0) {
+      return new Response(
+        JSON.stringify({ error: 'Messages array is required' }),
+        {
+          status: 400,
+          headers: { 'Content-Type': 'application/json' },
+        }
       );
     }
 
-    // Add debug data to the response headers
-    apiResponse.headers.set("X-Debug-Data", sanitizeHeaderValue(debugData));
+    // Get all MCP tools converted to Vercel AI SDK format
+    console.log('[Chat API] Loading MCP tools...');
+    const tools = await getAllVercelTools();
+    console.log('[Chat API] MCP tools loaded:', Object.keys(tools));
 
-    measureTime("API Complete");
+    // Select model based on provider
+    const model =
+      provider === 'openai'
+        ? openai(modelId || process.env.OPENAI_MODEL || 'gpt-4-turbo')
+        : anthropic(modelId || process.env.ANTHROPIC_MODEL || 'claude-3-5-sonnet-20241022');
 
-    return apiResponse;
-  } catch (error) {
-    // Handle errors in AI response generation
-    console.error("💥 Error in message generation:", error);
-    const errorResponse = {
-      response:
-        "Sorry, there was an issue processing your request. Please try again later.",
-      thinking: "Error occurred during message generation.",
-      user_mood: "neutral",
-      debug: { context_used: false },
-    };
-    return new Response(JSON.stringify(errorResponse), {
-      status: 500,
-      headers: { "Content-Type": "application/json" },
+    console.log('[Chat API] Using model:', provider, modelId || 'default');
+
+    // Stream text with tools
+    const result = await streamText({
+      model,
+      system: SYSTEM_PROMPT,
+      messages,
+      tools,
+      maxSteps: parseInt(process.env.AGENT_MAX_STEPS || '10', 10),
+      onStepFinish: (step) => {
+        console.log('[Chat API] Step finished:', {
+          stepType: step.stepType,
+          toolCallsCount: step.toolCalls?.length || 0,
+          toolResults: step.toolResults?.length || 0,
+        });
+
+        // Log tool calls for debugging
+        if (step.toolCalls && step.toolCalls.length > 0) {
+          step.toolCalls.forEach((toolCall) => {
+            console.log('[Chat API] Tool called:', {
+              toolName: toolCall.toolName,
+              args: toolCall.args,
+            });
+          });
+        }
+
+        // Log tool results for debugging
+        if (step.toolResults && step.toolResults.length > 0) {
+          step.toolResults.forEach((toolResult) => {
+            console.log('[Chat API] Tool result:', {
+              toolName: toolResult.toolName,
+              resultPreview: JSON.stringify(toolResult.result).slice(0, 200),
+            });
+          });
+        }
+      },
     });
+
+    console.log('[Chat API] Streaming response...');
+
+    // Return streaming response
+    return result.toDataStreamResponse();
+  } catch (error) {
+    console.error('[Chat API] Error:', error);
+
+    // Return error response
+    return new Response(
+      JSON.stringify({
+        error: 'Failed to process chat request',
+        message: error instanceof Error ? error.message : 'Unknown error',
+      }),
+      {
+        status: 500,
+        headers: { 'Content-Type': 'application/json' },
+      }
+    );
   }
 }
