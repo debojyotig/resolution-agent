@@ -2,8 +2,7 @@
 import React, { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
-import Image from "next/image";
-import { Moon, Sun, Check } from "lucide-react";
+import { Moon, Sun, Check, Bot } from "lucide-react";
 import { useTheme } from "next-themes";
 import { themes } from "@/styles/themes";
 import {
@@ -88,12 +87,8 @@ const TopNavBar = () => {
   return (
     <nav className="text-foreground p-4 flex justify-between items-center">
       <div className="font-bold text-xl flex gap-2 items-center">
-        <Image
-          src={theme === "dark" ? "/wordmark-dark.svg" : "/wordmark.svg"}
-          alt="Company Wordmark"
-          width={112}
-          height={20}
-        />
+        <Bot className="w-6 h-6" />
+        <span>Resolution Agent</span>
       </div>
       <div className="flex items-center gap-2">
         <DropdownMenu>
@@ -139,12 +134,12 @@ const TopNavBar = () => {
           </DropdownMenuContent>
         </DropdownMenu>
         <Link
-          href="https://github.com/anthropics/anthropic-quickstarts"
+          href="https://github.com/anthropics/claude-quickstarts"
           target="_blank"
           rel="noopener noreferrer"
         >
           <Button variant="outline" className="text-foreground">
-            Deploy your own
+            View on GitHub
           </Button>
         </Link>
       </div>
