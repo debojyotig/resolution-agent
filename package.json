@@ -24,9 +24,9 @@
     "build:chat": "NEXT_PUBLIC_INCLUDE_LEFT_SIDEBAR=false NEXT_PUBLIC_INCLUDE_RIGHT_SIDEBAR=false next build"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^0.0.34",
-    "@ai-sdk/azure": "^2.0.54",
-    "@ai-sdk/openai": "^2.0.53",
+    "@ai-sdk/anthropic": "^1.0.6",
+    "@ai-sdk/azure": "^1.0.11",
+    "@ai-sdk/openai": "^1.0.14",
     "@anthropic-ai/sdk": "^0.27.1",
     "@aws-sdk/client-bedrock-agent-runtime": "^3.621.0",
     "@modelcontextprotocol/sdk": "^1.20.1",
@@ -37,7 +37,7 @@
     "@radix-ui/react-select": "^2.2.6",
     "@radix-ui/react-separator": "^1.1.7",
     "@radix-ui/react-slot": "^1.1.0",
-    "ai": "^3.2.38",
+    "ai": "^4.0.28",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.1",
     "lucide-react": "^0.417.0",

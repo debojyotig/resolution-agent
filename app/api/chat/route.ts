@@ -160,7 +160,7 @@ export async function POST(req: Request) {
         console.log('[Chat API] Step finished:', {
           stepType: step.stepType,
           toolCallsCount: step.toolCalls?.length || 0,
-          toolResults: step.toolResults?.length || 0,
+          toolResultsCount: step.toolResults?.length || 0,
         });
 
         // Log tool calls for debugging
@@ -173,21 +173,16 @@ export async function POST(req: Request) {
           });
         }
 
-        // Log tool results for debugging
+        // Log tool results for debugging (AI SDK v4 format)
         if (step.toolResults && step.toolResults.length > 0) {
-          step.toolResults.forEach((toolResult) => {
-            console.log('[Chat API] Tool result:', {
-              toolName: toolResult.toolName,
-              resultPreview: JSON.stringify(toolResult.result).slice(0, 200),
-            });
-          });
+          console.log('[Chat API] Tool results received:', step.toolResults.length);
         }
       },
     });
 
     console.log('[Chat API] Streaming response...');
 
-    // Return streaming response
+    // Return streaming response (AI SDK v4)
     return result.toDataStreamResponse();
   } catch (error) {
     console.error('[Chat API] Error:', error);

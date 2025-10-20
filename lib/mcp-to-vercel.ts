@@ -42,13 +42,16 @@ export async function convertMCPToolToVercelTool(mcpToolName: string): Promise<C
         console.log(`[MCP Tool] Success: ${mcpToolName}`);
 
         // Parse text content if it's JSON
-        if (result.content?.[0]?.type === 'text') {
-          try {
-            const parsed = JSON.parse(result.content[0].text);
-            return parsed;
-          } catch {
-            // Not JSON, return as text wrapper
-            return { text: result.content[0].text };
+        if (result.content && Array.isArray(result.content) && result.content.length > 0) {
+          const firstContent = result.content[0] as any;
+          if (firstContent?.type === 'text') {
+            try {
+              const parsed = JSON.parse(firstContent.text);
+              return parsed;
+            } catch {
+              // Not JSON, return as text wrapper
+              return { text: firstContent.text };
+            }
           }
         }
 

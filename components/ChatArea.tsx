@@ -230,9 +230,10 @@ function ChatArea() {
                         <ReactMarkdown
                           rehypePlugins={[rehypeRaw, rehypeHighlight]}
                           components={{
-                            code: ({ node, inline, className, children, ...props }) => {
+                            code: ({ node, className, children, ...props }: any) => {
                               const match = /language-(\w+)/.exec(className || "");
                               const code = String(children).replace(/\n$/, "");
+                              const inline = !className;
                               return !inline && match ? (
                                 <CodeBlock code={code} language={match[1]} />
                               ) : (
