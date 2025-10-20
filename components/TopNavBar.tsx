@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
-import { Moon, Sun, Check, Bot } from "lucide-react";
+import { Moon, Sun, Check, Bot, Settings } from "lucide-react";
 import { useTheme } from "next-themes";
 import { themes } from "@/styles/themes";
 import {
@@ -11,6 +11,15 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
+import { SettingsPanel } from "@/components/SettingsPanel";
 
 const themeColors = {
   neutral: "#000000",
@@ -91,6 +100,25 @@ const TopNavBar = () => {
         <span>Resolution Agent</span>
       </div>
       <div className="flex items-center gap-2">
+        <Sheet>
+          <SheetTrigger asChild>
+            <Button variant="outline" size="icon">
+              <Settings className="h-[1.2rem] w-[1.2rem]" />
+              <span className="sr-only">Open settings</span>
+            </Button>
+          </SheetTrigger>
+          <SheetContent className="overflow-y-auto w-[400px] sm:w-[540px]">
+            <SheetHeader>
+              <SheetTitle>Settings</SheetTitle>
+              <SheetDescription>
+                View current configuration settings
+              </SheetDescription>
+            </SheetHeader>
+            <div className="mt-6">
+              <SettingsPanel />
+            </div>
+          </SheetContent>
+        </Sheet>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="outline">
