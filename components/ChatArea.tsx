@@ -120,9 +120,28 @@ function ChatArea() {
         provider: selectedModel.provider,
         modelId: selectedModel.id,
       },
-      onResponse: () => {
+      onResponse: (response) => {
+        console.log("[ChatArea] Response received:", {
+          status: response.status,
+          statusText: response.statusText,
+          headers: Object.fromEntries(response.headers.entries()),
+        });
         if (!showHeader) setShowHeader(true);
         if (!showAvatar) setShowAvatar(true);
+      },
+      onError: (error) => {
+        console.error("[ChatArea] Detailed error:", error);
+        console.error("[ChatArea] Error message:", error.message);
+        console.error("[ChatArea] Error name:", error.name);
+        console.error("[ChatArea] Error stack:", error.stack);
+        console.error("[ChatArea] Error cause:", (error as any).cause);
+      },
+      onFinish: (message) => {
+        console.log("[ChatArea] Message finished:", {
+          role: message.role,
+          contentLength: message.content.length,
+          toolInvocations: message.toolInvocations?.length || 0,
+        });
       },
     });
 
