@@ -17,6 +17,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ToolCallCard } from "./ToolCallCard";
+import { CodeBlock } from "./CodeBlock";
+import { TypingIndicator } from "./TypingIndicator";
 
 // Define a type for the model
 type Model = {
@@ -224,7 +227,20 @@ function ChatArea() {
                       }`}
                     >
                       {message.role === "assistant" ? (
-                        <ReactMarkdown rehypePlugins={[rehypeRaw, rehypeHighlight]}>
+                        <ReactMarkdown
+                          rehypePlugins={[rehypeRaw, rehypeHighlight]}
+                          components={{
+                            code: ({ node, inline, className, children, ...props }) => {
+                              const match = /language-(\w+)/.exec(className || "");
+                              const code = String(children).replace(/\n$/, "");
+                              return !inline && match ? (
+                                <CodeBlock code={code} language={match[1]} />
+                              ) : (
+                                <CodeBlock code={code} inline={true} />
+                              );
+                            },
+                          }}
+                        >
                           {message.content}
                         </ReactMarkdown>
                       ) : (
@@ -232,21 +248,17 @@ function ChatArea() {
                       )}
                     </div>
                   </div>
-                  {/* Tool invocations could be displayed here in the future */}
+                  {/* Display tool invocations */}
                   {message.toolInvocations && message.toolInvocations.length > 0 && (
-                    <div className="mt-2 pl-10">
+                    <div className="mt-2 pl-10 space-y-2">
                       {message.toolInvocations.map((tool: any) => (
-                        <div
-                          key={tool.toolCallId}
-                          className="text-xs text-muted-foreground mb-1"
-                        >
-                          🔧 {tool.toolName}({JSON.stringify(tool.args).substring(0, 50)}...)
-                        </div>
+                        <ToolCallCard key={tool.toolCallId} toolCall={tool} />
                       ))}
                     </div>
                   )}
                 </div>
               ))}
+              {isLoading && <TypingIndicator />}
               {error && (
                 <div className="bg-destructive/10 border border-destructive text-destructive p-3 rounded-md text-sm">
                   Error: {error.message}
