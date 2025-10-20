@@ -5,8 +5,11 @@ import {
   validateCustomEndpointConfig,
   clearTokenCache,
   getTokenCacheStats,
+  refreshOAuth2Token,
+  getOAuth2TokenWithRefresh,
   type OAuth2Config,
   type CustomLLMEndpoint,
+  type OAuth2TokenResponse,
 } from '@/lib/llm-client';
 
 // Mock fetch globally
@@ -582,6 +585,296 @@ describe('OAuth2 Client', () => {
 
       // Restore Date.now
       Date.now = originalDateNow;
+    });
+  });
+
+  describe('Token Refresh Flow', () => {
+    const mockConfig: OAuth2Config = {
+      tokenUrl: 'https://auth.example.com/oauth2/token',
+      clientId: 'refresh-test-client',
+      clientSecret: 'refresh-test-secret',
+    };
+
+    describe('refreshOAuth2Token', () => {
+      it('should successfully refresh token with refresh_token grant', async () => {
+        const mockResponse: OAuth2TokenResponse = {
+          access_token: 'refreshed-token-abc123',
+          expires_in: 3600,
+          refresh_token: 'new-refresh-token-xyz',
+          token_type: 'Bearer',
+        };
+
+        (global.fetch as any).mockResolvedValueOnce({
+          ok: true,
+          json: async () => mockResponse,
+        });
+
+        const result = await refreshOAuth2Token(mockConfig, 'old-refresh-token');
+
+        expect(result.access_token).toBe('refreshed-token-abc123');
+        expect(result.refresh_token).toBe('new-refresh-token-xyz');
+        expect(result.expires_in).toBe(3600);
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+
+        // Verify refresh_token grant parameters
+        const fetchCall = (global.fetch as any).mock.calls[0];
+        expect(fetchCall[0]).toBe('https://auth.example.com/oauth2/token');
+        const bodyParams = new URLSearchParams(fetchCall[1].body);
+        expect(bodyParams.get('grant_type')).toBe('refresh_token');
+        expect(bodyParams.get('refresh_token')).toBe('old-refresh-token');
+        expect(bodyParams.get('client_id')).toBe('refresh-test-client');
+        expect(bodyParams.get('client_secret')).toBe('refresh-test-secret');
+      });
+
+      it('should throw error when refresh fails with 401', async () => {
+        (global.fetch as any).mockResolvedValueOnce({
+          ok: false,
+          status: 401,
+          statusText: 'Unauthorized',
+          text: async () => 'Invalid refresh token',
+        });
+
+        await expect(
+          refreshOAuth2Token(mockConfig, 'invalid-refresh-token')
+        ).rejects.toThrow('OAuth2 token refresh failed: Unauthorized');
+      });
+
+      it('should throw error when access_token missing in response', async () => {
+        (global.fetch as any).mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            token_type: 'Bearer',
+            // missing access_token
+          }),
+        });
+
+        await expect(
+          refreshOAuth2Token(mockConfig, 'valid-refresh-token')
+        ).rejects.toThrow('OAuth2 refresh response missing access_token');
+      });
+    });
+
+    describe('getOAuth2TokenWithRefresh', () => {
+      it('should use cached token when valid', async () => {
+        const mockFetch = vi.fn().mockResolvedValue({
+          ok: true,
+          json: async () => ({
+            access_token: 'initial-token',
+            expires_in: 3600,
+            refresh_token: 'refresh-abc',
+          }),
+        });
+        global.fetch = mockFetch;
+
+        // First call fetches and caches
+        const token1 = await getOAuth2TokenWithRefresh(mockConfig);
+        expect(token1).toBe('initial-token');
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+
+        // Second call uses cache
+        const token2 = await getOAuth2TokenWithRefresh(mockConfig);
+        expect(token2).toBe('initial-token');
+        expect(mockFetch).toHaveBeenCalledTimes(1); // No additional fetch
+      });
+
+      it('should refresh token when expired and refresh_token available', async () => {
+        const originalDateNow = Date.now;
+        const startTime = Date.now();
+        let currentTime = startTime;
+        Date.now = vi.fn(() => currentTime);
+
+        const mockFetch = vi
+          .fn()
+          .mockResolvedValueOnce({
+            // Initial client credentials response
+            ok: true,
+            json: async () => ({
+              access_token: 'initial-token',
+              expires_in: 600, // 10 minutes
+              refresh_token: 'refresh-token-123',
+            }),
+          })
+          .mockResolvedValueOnce({
+            // Refresh response
+            ok: true,
+            json: async () => ({
+              access_token: 'refreshed-token',
+              expires_in: 3600,
+              refresh_token: 'new-refresh-token-456',
+            }),
+          });
+        global.fetch = mockFetch;
+
+        // Initial fetch
+        const token1 = await getOAuth2TokenWithRefresh(mockConfig);
+        expect(token1).toBe('initial-token');
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+
+        // Move time forward past expiry + buffer
+        currentTime += 700 * 1000; // 11m40s later
+
+        // Should trigger refresh (not client credentials)
+        const token2 = await getOAuth2TokenWithRefresh(mockConfig);
+        expect(token2).toBe('refreshed-token');
+        expect(mockFetch).toHaveBeenCalledTimes(2);
+
+        // Verify refresh_token was used
+        const refreshCall = mockFetch.mock.calls[1];
+        const bodyParams = new URLSearchParams(refreshCall[1].body);
+        expect(bodyParams.get('grant_type')).toBe('refresh_token');
+        expect(bodyParams.get('refresh_token')).toBe('refresh-token-123');
+
+        // Restore Date.now
+        Date.now = originalDateNow;
+      });
+
+      it('should fall back to client credentials when refresh fails', async () => {
+        const originalDateNow = Date.now;
+        const startTime = Date.now();
+        let currentTime = startTime;
+        Date.now = vi.fn(() => currentTime);
+
+        const mockFetch = vi
+          .fn()
+          .mockResolvedValueOnce({
+            // Initial client credentials
+            ok: true,
+            json: async () => ({
+              access_token: 'initial-token',
+              expires_in: 600,
+              refresh_token: 'refresh-token-xyz',
+            }),
+          })
+          .mockResolvedValueOnce({
+            // Failed refresh
+            ok: false,
+            status: 401,
+            statusText: 'Unauthorized',
+            text: async () => 'Refresh token expired',
+          })
+          .mockResolvedValueOnce({
+            // Fallback client credentials
+            ok: true,
+            json: async () => ({
+              access_token: 'new-client-creds-token',
+              expires_in: 3600,
+            }),
+          });
+        global.fetch = mockFetch;
+
+        // Initial fetch
+        const token1 = await getOAuth2TokenWithRefresh(mockConfig);
+        expect(token1).toBe('initial-token');
+
+        // Move past expiry
+        currentTime += 700 * 1000;
+
+        // Should try refresh (fail) then fallback to client credentials
+        const token2 = await getOAuth2TokenWithRefresh(mockConfig);
+        expect(token2).toBe('new-client-creds-token');
+        expect(mockFetch).toHaveBeenCalledTimes(3);
+
+        // Verify fallback used client_credentials grant
+        const fallbackCall = mockFetch.mock.calls[2];
+        const bodyParams = new URLSearchParams(fallbackCall[1].body);
+        expect(bodyParams.get('grant_type')).toBe('client_credentials');
+
+        // Restore Date.now
+        Date.now = originalDateNow;
+      });
+
+      it('should use client credentials when no refresh_token available', async () => {
+        const originalDateNow = Date.now;
+        const startTime = Date.now();
+        let currentTime = startTime;
+        Date.now = vi.fn(() => currentTime);
+
+        const mockFetch = vi
+          .fn()
+          .mockResolvedValueOnce({
+            // Initial response WITHOUT refresh_token
+            ok: true,
+            json: async () => ({
+              access_token: 'initial-token-no-refresh',
+              expires_in: 600,
+              // No refresh_token provided
+            }),
+          })
+          .mockResolvedValueOnce({
+            // Second client credentials call
+            ok: true,
+            json: async () => ({
+              access_token: 'second-token',
+              expires_in: 3600,
+            }),
+          });
+        global.fetch = mockFetch;
+
+        // Initial fetch
+        const token1 = await getOAuth2TokenWithRefresh(mockConfig);
+        expect(token1).toBe('initial-token-no-refresh');
+
+        // Move past expiry
+        currentTime += 700 * 1000;
+
+        // Should fetch new token via client credentials (not refresh)
+        const token2 = await getOAuth2TokenWithRefresh(mockConfig);
+        expect(token2).toBe('second-token');
+        expect(mockFetch).toHaveBeenCalledTimes(2);
+
+        // Both calls should be client_credentials
+        const call1Params = new URLSearchParams(mockFetch.mock.calls[0][1].body);
+        const call2Params = new URLSearchParams(mockFetch.mock.calls[1][1].body);
+        expect(call1Params.get('grant_type')).toBe('client_credentials');
+        expect(call2Params.get('grant_type')).toBe('client_credentials');
+
+        // Restore Date.now
+        Date.now = originalDateNow;
+      });
+
+      it('should respect useRefresh parameter', async () => {
+        const originalDateNow = Date.now;
+        const startTime = Date.now();
+        let currentTime = startTime;
+        Date.now = vi.fn(() => currentTime);
+
+        const mockFetch = vi
+          .fn()
+          .mockResolvedValueOnce({
+            ok: true,
+            json: async () => ({
+              access_token: 'initial-token',
+              expires_in: 600,
+              refresh_token: 'refresh-available',
+            }),
+          })
+          .mockResolvedValueOnce({
+            ok: true,
+            json: async () => ({
+              access_token: 'new-client-creds-token',
+              expires_in: 3600,
+            }),
+          });
+        global.fetch = mockFetch;
+
+        // Initial fetch
+        await getOAuth2TokenWithRefresh(mockConfig);
+
+        // Move past expiry
+        currentTime += 700 * 1000;
+
+        // Call with useRefresh=false (should skip refresh attempt)
+        const token2 = await getOAuth2TokenWithRefresh(mockConfig, false);
+        expect(token2).toBe('new-client-creds-token');
+        expect(mockFetch).toHaveBeenCalledTimes(2);
+
+        // Second call should be client_credentials (not refresh)
+        const call2Params = new URLSearchParams(mockFetch.mock.calls[1][1].body);
+        expect(call2Params.get('grant_type')).toBe('client_credentials');
+
+        // Restore Date.now
+        Date.now = originalDateNow;
+      });
     });
   });
 });

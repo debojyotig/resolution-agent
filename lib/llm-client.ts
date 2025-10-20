@@ -25,12 +25,23 @@ export interface OAuth2Config {
 }
 
 /**
- * Cached token entry with expiration
+ * OAuth2 token response from server
+ */
+export interface OAuth2TokenResponse {
+  access_token: string;
+  expires_in?: number;
+  refresh_token?: string;
+  token_type?: string;
+}
+
+/**
+ * Cached token entry with expiration and optional refresh token
  */
 interface CachedToken {
   accessToken: string;
   expiresAt: number; // Unix timestamp in milliseconds
   config: OAuth2Config;
+  refreshToken?: string; // Optional refresh token for token renewal
 }
 
 /**
@@ -137,14 +148,16 @@ export async function getOAuth2Token(config: OAuth2Config): Promise<string> {
   const expiresIn = data.expires_in || 3600; // seconds
   const expiresAt = Date.now() + expiresIn * 1000;
 
-  // Cache the token
+  // Cache the token (including refresh_token if provided)
   tokenCache.set(cacheKey, {
     accessToken: data.access_token,
     expiresAt,
     config,
+    refreshToken: data.refresh_token, // Store refresh token for future renewals
   });
 
-  console.log(`[OAuth2] Token fetched successfully (expires in ${expiresIn}s, cached)`);
+  const refreshInfo = data.refresh_token ? ' (with refresh token)' : '';
+  console.log(`[OAuth2] Token fetched successfully (expires in ${expiresIn}s, cached${refreshInfo})`);
   return data.access_token;
 }
 
@@ -210,6 +223,108 @@ export function validateCustomEndpointConfig(config: CustomLLMEndpoint): string[
   }
 
   return errors;
+}
+
+/**
+ * Refresh OAuth2 access token using refresh_token grant
+ *
+ * @param config - OAuth2 configuration
+ * @param refreshToken - Refresh token from previous authentication
+ * @returns OAuth2 token response with new access token
+ * @throws Error if refresh fails
+ */
+export async function refreshOAuth2Token(
+  config: OAuth2Config,
+  refreshToken: string
+): Promise<OAuth2TokenResponse> {
+  console.log(`[OAuth2] Refreshing token from ${config.tokenUrl}...`);
+
+  const params = new URLSearchParams({
+    grant_type: 'refresh_token',
+    refresh_token: refreshToken,
+    client_id: config.clientId,
+    client_secret: config.clientSecret,
+  });
+
+  const response = await fetch(config.tokenUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: params.toString(),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    console.error(`[OAuth2] Token refresh failed: ${response.status} ${response.statusText}`);
+    console.error(`[OAuth2] Error details: ${errorText}`);
+    throw new Error(`OAuth2 token refresh failed: ${response.statusText}`);
+  }
+
+  const data = await response.json();
+
+  if (!data.access_token) {
+    throw new Error('OAuth2 refresh response missing access_token');
+  }
+
+  console.log('[OAuth2] Token refreshed successfully');
+  return data;
+}
+
+/**
+ * Get OAuth2 token with automatic refresh support
+ *
+ * Flow:
+ * 1. Check cache for valid token → return if found
+ * 2. Try to refresh using cached refresh_token → return if successful
+ * 3. Fall back to client credentials flow → return new token
+ *
+ * @param config - OAuth2 configuration
+ * @param useRefresh - Enable automatic refresh (default: true)
+ * @returns Access token string
+ */
+export async function getOAuth2TokenWithRefresh(
+  config: OAuth2Config,
+  useRefresh: boolean = true
+): Promise<string> {
+  const cacheKey = getCacheKey(config);
+  const cached = tokenCache.get(cacheKey);
+
+  // Try to use cached token
+  if (cached && isCachedTokenValid(cached)) {
+    const timeUntilExpiry = Math.floor((cached.expiresAt - Date.now()) / 1000);
+    console.log(`[OAuth2] Using cached token (expires in ${timeUntilExpiry}s)`);
+    return cached.accessToken;
+  }
+
+  // Try to refresh if refresh token available
+  if (useRefresh && cached?.refreshToken) {
+    try {
+      console.log('[OAuth2] Cached token expired, attempting refresh...');
+      const refreshed = await refreshOAuth2Token(config, cached.refreshToken);
+
+      // Update cache with refreshed token
+      const expiresIn = refreshed.expires_in || 3600;
+      const expiresAt = Date.now() + expiresIn * 1000;
+
+      tokenCache.set(cacheKey, {
+        accessToken: refreshed.access_token,
+        expiresAt,
+        config,
+        refreshToken: refreshed.refresh_token || cached.refreshToken, // Keep old refresh token if no new one
+      });
+
+      console.log(`[OAuth2] Token refreshed and cached (expires in ${expiresIn}s)`);
+      return refreshed.access_token;
+    } catch (error) {
+      console.warn('[OAuth2] Token refresh failed, falling back to client credentials', error);
+      // Fall through to fetch new token via client credentials
+    }
+  }
+
+  // Fetch new token using client credentials flow
+  console.log('[OAuth2] Fetching new token via client credentials...');
+  return getOAuth2Token(config);
 }
 
 /**
