@@ -128,24 +128,155 @@ Create a **general-purpose resolution agent framework** that can be configured f
 
 ---
 
+## Hybrid Architecture Approach
+
+### Research-Driven Decision
+
+After analyzing Anthropic's [claude-quickstarts/customer-support-agent](https://github.com/anthropics/claude-quickstarts/tree/main/customer-support-agent), we discovered a **simpler, faster path** to MVP:
+
+**Customer Support Agent Architecture:**
+- ✅ Next.js 15 + Vercel AI SDK only
+- ✅ No LangGraph, no Express backend
+- ✅ Custom shadcn/ui components (not assistant-ui)
+- ✅ Simple Next.js API routes
+- ✅ Direct `streamText` calls with native tool calling
+- ✅ 1-week implementation time
+
+**Why This Matters:**
+The customer-support-agent is **production-ready** but **significantly simpler** than our original LangGraph-first design, yet still provides:
+- Real-time streaming chat
+- Tool calling via Vercel AI SDK
+- Multi-model support (Claude, GPT-4)
+- Clean, maintainable codebase
+
+### Two-Phase Hybrid Strategy
+
+We'll adopt a **hybrid approach** that starts simple but prepares for complexity:
+
+#### **Phase 1: Simplified MVP (Week 1)**
+
+**Use customer-support-agent as template**, but adapt for general-purpose use:
+
+```
+Next.js 15 App
+├── app/api/chat/route.ts       # Vercel AI SDK streamText
+├── app/page.tsx                # Chat interface
+├── components/                 # Custom shadcn/ui (no assistant-ui)
+├── lib/
+│   ├── mcp-client.ts          # MCP stdio client
+│   ├── mcp-to-vercel.ts       # Convert MCP tools → Vercel format
+│   └── schema-converter.ts    # JSON Schema → Zod
+└── config.ts                   # LLM provider, layout config
+```
+
+**What we build:**
+- ✅ Free-flow conversation with Claude/GPT-4
+- ✅ MCP tool integration (8 supply-chain-api tools)
+- ✅ Multi-API querying and data correlation
+- ✅ Dynamic API onboarding via MCP
+- ✅ GitHub private repo search (with PAT)
+- ✅ Configurable LLM provider (OpenAI, Claude, Azure)
+- ✅ Real-time streaming responses
+- ✅ Tool call visualization
+
+**What we DON'T build yet:**
+- ❌ LangGraph workflows
+- ❌ Level 2 autonomy (approval dialogs)
+- ❌ Stateful multi-step workflows
+- ❌ Workflow pause/resume
+- ❌ Express backend
+
+**Timeline**: 5-7 days
+
+#### **Phase 2: Enhanced Workflows (When Needed)**
+
+Add LangGraph **only when** we need:
+- Human approval workflows (Level 2 autonomy)
+- Multi-step investigations with state persistence
+- Workflow branching based on intermediate results
+- Agent memory across conversations
+- Complex orchestration patterns
+
+**Integration approach:**
+```typescript
+// app/api/chat/route.ts - Phase 2
+import { createLangGraphWorkflow } from '@/lib/langgraph';
+
+export async function POST(req: Request) {
+  const { messages, workflowType } = await req.json();
+
+  // Simple conversations use Vercel AI SDK directly
+  if (workflowType === 'simple') {
+    return streamText({ model, messages, tools });
+  }
+
+  // Complex workflows use LangGraph
+  if (workflowType === 'investigation') {
+    const workflow = createLangGraphWorkflow('service-down');
+    return workflow.stream(messages);
+  }
+}
+```
+
+### Decision Matrix: When to Use What
+
+| Use Case | Phase 1 (Vercel AI SDK) | Phase 2 (LangGraph) |
+|----------|------------------------|---------------------|
+| **Free-flow Q&A** | ✅ Perfect fit | ❌ Overkill |
+| **API exploration** | ✅ Direct tool calls | ❌ Unnecessary |
+| **Data correlation** | ✅ Multi-tool usage | ❌ Over-engineered |
+| **Pattern search** | ✅ Single tool call | ❌ Too complex |
+| **Service investigation with approval** | ⚠️ Limited | ✅ Required |
+| **Multi-step workflow with state** | ⚠️ Challenging | ✅ Ideal |
+| **Resume after pause** | ❌ Not possible | ✅ Built-in |
+
+### Benefits of Hybrid Approach
+
+1. **Faster MVP**: 1 week instead of 2 weeks
+2. **Simpler Codebase**: ~70% less code for MVP
+3. **Lower Barrier**: Easier for contributors to understand
+4. **Flexible Future**: Can add LangGraph incrementally
+5. **Proven Pattern**: Customer-support-agent validates architecture
+
+### What Changes from Original Design
+
+| Aspect | Original Design | Hybrid MVP | Phase 2 (Future) |
+|--------|----------------|-----------|------------------|
+| **Framework** | LangGraph from day 1 | Vercel AI SDK only | Add LangGraph when needed |
+| **Backend** | Express server | Next.js API routes | Keep Next.js or add Express |
+| **UI** | assistant-ui | Custom shadcn/ui | Keep custom or switch |
+| **Workflows** | YAML + LangGraph | Direct streamText | LangGraph for complex flows |
+| **Timeline** | 2 weeks | 1 week | +1 week per workflow |
+| **Complexity** | High | Low | Medium |
+
+---
+
 ## Technology Stack
 
 ### Why We Chose These Technologies
 
-Our technology choices are based on **production-readiness**, **developer experience**, and **ecosystem maturity** as of 2025.
+Our technology choices are based on **production-readiness**, **developer experience**, **ecosystem maturity**, and **research into Anthropic's quickstart patterns**.
 
-### Core Stack
+### Core Stack (MVP Phase 1)
 
 | Component | Technology | Version | Rationale |
 |-----------|-----------|---------|-----------|
-| **Agent Framework** | LangGraph | v0.3+ | Best-in-class stateful workflows, production-ready (Replit, Uber, Klarna) |
-| **LLM Integration** | Vercel AI SDK | v5 | Multi-provider abstraction, native tool calling, streaming |
+| **LLM Integration** | Vercel AI SDK v5 | `ai` ^3.2.38 | Multi-provider abstraction, native tool calling, streaming |
 | **MCP Client** | @modelcontextprotocol/sdk | latest | Official TypeScript SDK for MCP |
-| **UI Framework** | assistant-ui | latest | Purpose-built for AI agent chat, LangGraph integration |
-| **Web Framework** | Next.js | 15 | Server-side rendering, built-in dev server, React 19 support |
-| **Backend** | Express | 4.x | Simple HTTP API for agent endpoints |
+| **UI Components** | shadcn/ui | latest | Customizable, accessible components (like customer-support-agent) |
+| **Web Framework** | Next.js | 15 | App router, API routes, React 19, SSR |
 | **Runtime** | Node.js | 20+ | Modern JavaScript runtime |
 | **Language** | TypeScript | 5.x | Type safety, better DX |
+| **Styling** | Tailwind CSS | 3.x | Utility-first CSS framework |
+| **Schema Validation** | Zod | latest | Runtime type checking for tool parameters |
+
+### Additional Stack (Phase 2 - Future)
+
+| Component | Technology | When To Add | Rationale |
+|-----------|-----------|-------------|-----------|
+| **Agent Framework** | LangGraph v0.3+ | Complex workflows needed | Best-in-class stateful workflows, Level 2 autonomy |
+| **Backend** | Express 4.x (optional) | API needs grow | Separate from Next.js if needed |
+| **UI Library** | assistant-ui (optional) | Better agent UX desired | Purpose-built for AI agents |
 
 ### Development Tools
 
@@ -649,6 +780,160 @@ learning:
 - **Local storage**: All data stays on developer's machine
 - **No telemetry**: No data sent to external services (except LLM APIs)
 - **Pattern anonymization**: Learned patterns do not store sensitive data
+
+---
+
+## Skills Integration
+
+### Overview
+
+The Resolution Agent leverages **Anthropic Skills** to maintain implementation quality and provide dynamic, context-aware guidance during development. Skills are folders of instructions, scripts, and resources that Claude loads dynamically to improve performance on specialized tasks.
+
+### What are Skills?
+
+Skills extend Claude's capabilities through:
+- **Dynamic instruction sets** loaded on demand via `/skill` command in Claude Code
+- **YAML frontmatter + Markdown** format for structured guidance
+- **Self-contained packages** with instructions, examples, and best practices
+- **WebFetch integration** to pull latest documentation and specs
+
+### Key Skills for Development
+
+#### 1. **mcp-builder** - MCP Integration Guide
+
+**Purpose**: Guide developers through creating high-quality MCP client integrations
+
+**When to use**:
+- Before implementing MCP client (Phase 1, Days 1-2)
+- During tool conversion (JSON Schema → Zod)
+- When testing MCP integration effectiveness
+
+**What it provides**:
+- **Agent-centric design principles**: Build for workflows, not just API endpoints
+- **4-phase development workflow**: Research → Implementation → Review → Evaluation
+- **Best practices** for:
+  - Tool design (high-impact workflows over simple API wrappers)
+  - Response formats (concise vs detailed, JSON vs Markdown)
+  - Error handling (actionable, LLM-friendly messages)
+  - Pagination and character limits (optimize for limited context)
+  - Schema conversion (JSON Schema → Zod)
+- **Quality checklists**: Ensure implementation meets standards
+- **Evaluation frameworks**: Test tool effectiveness with realistic scenarios
+
+**Example invocation**:
+```bash
+/skill mcp-builder
+```
+Then ask: "Guide me through implementing MCP client integration for supply-chain-api-mcp using stdio transport"
+
+#### 2. **skill-creator** - Custom Workflow Development
+
+**Purpose**: Help developers create custom Resolution Agent skills for domain-specific workflows
+
+**When to use**:
+- Creating api-investigator skill (Phase 2)
+- Creating incident-responder skill (Phase 2)
+- Creating pattern-learner skill (Phase 2)
+
+**What it provides**:
+- Skill structure specification (folder layout, SKILL.md format)
+- YAML frontmatter requirements
+- Instruction writing guidelines
+- Example patterns and templates
+
+### Custom Skills Roadmap
+
+As the project matures, we'll create these custom skills:
+
+#### Phase 2 Custom Skills
+
+1. **api-investigator** - API Exploration & Correlation
+   ```yaml
+   name: api-investigator
+   description: Guide for exploring APIs, correlating data across services, and analyzing response patterns
+   ```
+   **Capabilities**:
+   - Query multiple supply-chain APIs in sequence
+   - Correlate data across services (e.g., member accumulator discrepancies)
+   - Analyze API response structures
+   - Suggest data relationship patterns
+
+2. **incident-responder** - IT/DevOps Incident Workflows
+   ```yaml
+   name: incident-responder
+   description: Structured workflows for IT/DevOps incident investigation and resolution
+   ```
+   **Capabilities**:
+   - Service down investigation workflows
+   - Performance degradation analysis
+   - Auth failure diagnosis
+   - Data error investigation
+
+3. **pattern-learner** - Resolution Pattern Management
+   ```yaml
+   name: pattern-learner
+   description: Guide for discovering, analyzing, and applying learned resolution patterns
+   ```
+   **Capabilities**:
+   - Search learned patterns effectively
+   - Analyze pattern relevance and confidence
+   - Save successful resolutions
+   - Suggest pattern-based solutions
+
+### Benefits of Skills-Driven Development
+
+1. **Higher Quality**: mcp-builder ensures MCP integration follows best practices
+2. **Faster Development**: Pre-built guidance reduces trial-and-error
+3. **Better Documentation**: Skills document workflows as executable code
+4. **Easier Onboarding**: New developers install skills and get instant guidance
+5. **Consistency**: All implementations follow same patterns
+6. **Dynamic Updates**: Skills fetch latest specs via WebFetch
+
+### Skills vs. Traditional Documentation
+
+| Aspect | Traditional Docs | Anthropic Skills |
+|--------|------------------|------------------|
+| **Format** | Static markdown files | Dynamic, executable instructions |
+| **Updates** | Manual, may become stale | Can fetch latest specs via WebFetch |
+| **Usage** | Passive reference | Active guidance during development |
+| **Integration** | Separate from workflow | Integrated into Claude Code |
+| **Context** | Generic examples | Project-specific, context-aware |
+| **Discovery** | Search documentation | Invoke when needed via `/skill` |
+
+### Installation
+
+Developers should install the Anthropic Skills plugin before starting:
+
+```bash
+# Add skills marketplace
+/plugin marketplace add anthropics/skills
+
+# Install example skills (includes mcp-builder)
+/plugin install example-skills@anthropic-agent-skills
+```
+
+### Integration with GitHub Service
+
+Skills can leverage the supply-chain-api-mcp GitHub service to fetch latest documentation:
+
+**Example**:
+```bash
+/skill mcp-builder
+```
+Then ask: "Use the GitHub service to fetch the latest MCP TypeScript SDK documentation from modelcontextprotocol/typescript-sdk and guide me through stdio transport setup"
+
+This ensures developers always work with up-to-date information from official sources.
+
+### Design Rationale
+
+**Why use skills instead of traditional documentation?**
+
+1. **Active vs Passive**: Skills actively guide during implementation, not just reference material
+2. **Context-Aware**: Skills understand the specific task and provide relevant guidance
+3. **Always Current**: Skills can fetch latest specs, reducing documentation drift
+4. **Executable**: Skills are code that runs, not just text to read
+5. **Discoverable**: Skills surface best practices when you need them
+6. **Composable**: Skills can build on each other (e.g., skill-creator creates new skills)
 
 ---
 

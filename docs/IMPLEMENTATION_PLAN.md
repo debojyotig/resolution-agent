@@ -19,1068 +19,1031 @@
 
 ## Overview
 
-This document outlines the **detailed implementation roadmap** for building the Resolution Agent MVP. The implementation is divided into 3 phases, with Phase 1 (MVP) delivering a fully functional local development environment with one IT/DevOps workflow.
+This document outlines the **detailed implementation roadmap** for building the Resolution Agent MVP. The implementation follows a **hybrid approach** with Phase 1 (MVP) delivering a **simplified, general-purpose agent** using Vercel AI SDK only, and later phases adding LangGraph for complex stateful workflows.
+
+### Hybrid Strategy
+
+**Phase 1 (Week 1)**: Simplified MVP with Vercel AI SDK only
+- **Template**: Use [customer-support-agent](https://github.com/anthropics/claude-quickstarts/tree/main/customer-support-agent) as starter
+- **Goal**: General-purpose agent for free-flow conversation, API exploration, data correlation
+- **No LangGraph**: Direct tool calling via Vercel AI SDK's `maxSteps` parameter
+
+**Phase 2 (Future)**: Enhanced workflows with LangGraph
+- Add LangGraph for complex stateful workflows requiring human approval
+- Implement Level 2 autonomy patterns
+- Multi-step workflows with state persistence
 
 ### Implementation Principles
 
-1. **Incremental Delivery**: Each phase delivers working software
-2. **Test-First**: Write tests alongside implementation
-3. **Document as You Go**: Update docs when adding features
-4. **User Feedback**: Validate UX after each phase
+1. **Start Simple**: Begin with direct tool calling, add complexity only when needed
+2. **Research-Driven**: Use Anthropic's production patterns as proven blueprints
+3. **Incremental Delivery**: Each phase delivers working software
+4. **Test-First**: Write tests alongside implementation
+5. **Document as You Go**: Update docs when adding features
 
 ### Prerequisites
 
 - Node.js 20+ installed
 - TypeScript 5+ knowledge
-- Familiarity with React and Next.js
+- Familiarity with React and Next.js 15
 - Access to OpenAI or Claude API keys
 - supply-chain-api-mcp built and ready
+- GitHub PAT (optional, for private repo search)
 
 ---
 
 ## Project Setup
 
-### Step 1: Create New Project Repository
+### Step 1: Clone customer-support-agent Template
 
 ```bash
-# Create new directory (separate from supply-chain-api-mcp)
-mkdir resolution-agent
+# Clone Anthropic's customer-support-agent as template
+git clone https://github.com/anthropics/claude-quickstarts.git temp-quickstarts
+cp -r temp-quickstarts/customer-support-agent resolution-agent
+rm -rf temp-quickstarts
+
 cd resolution-agent
 
-# Initialize Node.js project
-npm init -y
-
-# Initialize Git
+# Reinitialize Git
+rm -rf .git
 git init
 git add .
-git commit -m "Initial commit"
+git commit -m "Initial commit: Resolution Agent from customer-support-agent template"
 ```
 
 ### Step 2: Install Core Dependencies
 
+**Note**: customer-support-agent template already includes most dependencies. Install additional ones:
+
 ```bash
-# Agent framework dependencies
-npm install @langchain/langgraph @langchain/core @langchain/openai @langchain/anthropic
+# Already included in template:
+# - next@15, react@19, react-dom@19
+# - ai, @ai-sdk/anthropic, @ai-sdk/openai
+# - zod, dotenv, tailwindcss
 
-# Vercel AI SDK
-npm install ai @ai-sdk/openai @ai-sdk/anthropic
-
+# Additional dependencies for Resolution Agent:
 # MCP client
 npm install @modelcontextprotocol/sdk
 
-# Backend framework
-npm install express cors
-
-# UI framework (Next.js + assistant-ui)
-npm install next@15 react@19 react-dom@19
-npm install @assistant-ui/react
-
 # Utilities
-npm install zod dotenv winston yaml
+npm install winston
 
-# Development dependencies
-npm install -D typescript @types/node @types/react @types/express
-npm install -D tsx concurrently nodemon
+# Development dependencies (if not in template)
+npm install -D typescript @types/node @types/react
+npm install -D tsx concurrently
 npm install -D vitest @testing-library/react @testing-library/jest-dom
-npm install -D tailwindcss postcss autoprefixer
-npm install -D eslint prettier
+
+# Phase 2 dependencies (NOT needed for MVP):
+# npm install @langchain/langgraph @langchain/core
+# npm install @assistant-ui/react
 ```
 
-### Step 3: Project Structure
+### Step 3: Simplified Project Structure (MVP Phase 1)
+
+**Based on customer-support-agent template** with MCP integration:
 
 ```
 resolution-agent/
-├── src/
-│   ├── agent/              # LangGraph workflows
-│   │   ├── graphs/         # Workflow graph definitions
-│   │   │   └── service-down.ts
-│   │   ├── nodes/          # Graph node implementations
-│   │   │   ├── classify.ts
-│   │   │   ├── investigate.ts
-│   │   │   └── approval.ts
-│   │   ├── state.ts        # Agent state schema
-│   │   └── orchestrator.ts # Main agent orchestrator
-│   │
-│   ├── llm/                # Vercel AI SDK integration
-│   │   ├── client.ts       # LLM client wrapper
-│   │   ├── prompts.ts      # System prompts
-│   │   └── tools.ts        # Tool definitions for LLM
-│   │
-│   ├── mcp/                # MCP client
-│   │   ├── client.ts       # MCP client manager
-│   │   └── tools.ts        # MCP tool wrappers
-│   │
-│   ├── workflows/          # Workflow definitions
-│   │   ├── loader.ts       # YAML workflow loader
-│   │   ├── executor.ts     # Workflow executor
-│   │   └── types.ts        # Workflow type definitions
-│   │
-│   ├── reasoning/          # Analysis and decision logic
-│   │   ├── classifier.ts   # Incident classification
-│   │   ├── analyzer.ts     # Response analysis
-│   │   └── suggester.ts    # Resolution suggestions
-│   │
-│   ├── server/             # Express API server
-│   │   ├── index.ts        # Server entry point
-│   │   ├── routes/         # API routes
-│   │   │   ├── chat.ts
-│   │   │   └── workflows.ts
-│   │   └── middleware/     # Express middleware
-│   │       ├── auth.ts
-│   │       └── error.ts
-│   │
-│   └── utils/              # Utilities
-│       ├── logger.ts       # Winston logger
-│       └── config.ts       # Configuration loader
+├── app/                    # Next.js 15 app directory
+│   ├── api/                # API routes (no Express needed!)
+│   │   └── chat/
+│   │       └── route.ts    # Vercel AI SDK streamText endpoint
+│   ├── page.tsx            # Main chat interface
+│   ├── layout.tsx          # Root layout
+│   └── globals.css         # Global styles
 │
-├── ui/                     # Next.js + assistant-ui
-│   ├── app/                # Next.js 15 app directory
-│   │   ├── page.tsx        # Home page
-│   │   ├── layout.tsx      # Root layout
-│   │   └── api/            # API routes (proxies to Express)
-│   │       └── chat/route.ts
-│   ├── components/         # React components
-│   │   ├── AgentChat.tsx   # Main chat interface
-│   │   ├── ApprovalCard.tsx # Approval UI
-│   │   └── ToolCall.tsx    # Tool call visualization
-│   └── lib/                # UI utilities
-│       └── runtime.ts      # assistant-ui runtime
+├── components/             # React components (shadcn/ui)
+│   ├── ChatInterface.tsx   # Main chat UI
+│   ├── ToolCallCard.tsx    # Display tool calls
+│   ├── MessageList.tsx     # Message rendering
+│   └── ui/                 # shadcn/ui components
+│       ├── button.tsx
+│       ├── card.tsx
+│       └── ...
 │
-├── workflows/              # YAML workflow definitions
-│   ├── service-down.yaml
-│   ├── api-performance.yaml
-│   └── auth-failure.yaml
+├── lib/                    # Core logic
+│   ├── mcp-client.ts       # MCP Client Singleton
+│   ├── schema-converter.ts # JSON Schema → Zod converter
+│   ├── mcp-to-vercel.ts    # MCP tool → Vercel AI SDK converter
+│   ├── prompts.ts          # System prompts
+│   └── utils.ts            # Utilities
 │
-├── config/                 # Configuration files
-│   ├── agent.yaml          # Agent configuration
-│   └── llm.yaml            # LLM provider configs
-│
-├── scripts/                # Utility scripts
-│   ├── start.sh            # Start all services
-│   ├── setup.sh            # Initial setup script
-│   └── test.sh             # Run all tests
+├── config/                 # Configuration
+│   └── settings.ts         # LLM provider, layout configs
 │
 ├── tests/                  # Test files
 │   ├── unit/               # Unit tests
-│   ├── integration/        # Integration tests
-│   └── e2e/                # End-to-end tests
+│   │   ├── mcp-client.test.ts
+│   │   ├── schema-converter.test.ts
+│   │   └── mcp-to-vercel.test.ts
+│   └── integration/        # Integration tests
+│       └── chat-flow.test.ts
 │
 ├── .env.example            # Example environment variables
+├── .env.local              # Local environment variables
 ├── .gitignore
 ├── package.json
 ├── tsconfig.json
+├── next.config.js
+├── tailwind.config.ts
 ├── vitest.config.ts
 └── README.md
+
+# Phase 2 additions (NOT in MVP):
+# ├── src/agent/          # LangGraph workflows
+# ├── workflows/          # YAML workflow definitions
 ```
+
+**Key Differences from Original Plan**:
+- ✅ No Express server (Next.js API routes only)
+- ✅ No assistant-ui (custom shadcn/ui components)
+- ✅ No LangGraph (Vercel AI SDK `maxSteps` for multi-step)
+- ✅ Flat structure matching customer-support-agent
+- ✅ MCP integration via three conversion layers
 
 ### Step 4: Configuration Files
 
-**package.json scripts**:
+**package.json scripts** (adapted from customer-support-agent):
 ```json
 {
   "scripts": {
-    "dev": "./scripts/start.sh",
-    "mcp:dev": "cd ../supply-chain-api-mcp && npm run dev",
-    "agent:dev": "tsx watch src/server/index.ts",
-    "ui:dev": "cd ui && next dev",
-    "build": "tsc && cd ui && next build",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
     "test": "vitest",
+    "test:watch": "vitest --watch",
     "test:integration": "vitest run tests/integration",
-    "lint": "eslint src ui --ext .ts,.tsx",
-    "format": "prettier --write \"src/**/*.ts\" \"ui/**/*.tsx\""
+    "lint": "eslint app components lib --ext .ts,.tsx",
+    "format": "prettier --write \"**/*.{ts,tsx,json,md}\"",
+    "type-check": "tsc --noEmit"
   }
 }
 ```
 
-**tsconfig.json**:
+**tsconfig.json** (Next.js 15 config):
 ```json
 {
   "compilerOptions": {
     "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "lib": ["ES2022"],
-    "outDir": "./dist",
-    "rootDir": "./src",
-    "strict": true,
-    "esModuleInterop": true,
+    "lib": ["dom", "dom.iterable", "esnext"],
+    "allowJs": true,
     "skipLibCheck": true,
-    "forceConsistentCasingInFileNames": true,
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
     "resolveJsonModule": true,
-    "declaration": true,
-    "declarationMap": true,
-    "sourceMap": true
+    "isolatedModules": true,
+    "jsx": "preserve",
+    "incremental": true,
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
+    "paths": {
+      "@/*": ["./*"]
+    }
   },
-  "include": ["src/**/*"],
-  "exclude": ["node_modules", "dist", "ui"]
+  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
+  "exclude": ["node_modules"]
 }
 ```
 
 **.env.example**:
 ```bash
 # LLM Provider Configuration
-LLM_PROVIDER=openai
+LLM_PROVIDER=anthropic
 OPENAI_API_KEY=sk-...
 OPENAI_MODEL=gpt-4-turbo
 ANTHROPIC_API_KEY=sk-ant-...
 ANTHROPIC_MODEL=claude-3-5-sonnet-20241022
 
-# Agent Configuration
-AGENT_AUTONOMY_LEVEL=2
-AGENT_MAX_STEPS=10
-AGENT_TIMEOUT_SECONDS=300
-
 # MCP Server Configuration
 MCP_SERVER_PATH=../supply-chain-api-mcp/dist/index.js
 
-# Server Configuration
-AGENT_PORT=4000
-UI_PORT=3000
+# Agent Configuration (for multi-step tool usage)
+AGENT_MAX_STEPS=10
+
+# Optional: GitHub PAT for private repo search (if using GitHub service)
+GITHUB_PAT=ghp_...
+
+# UI Configuration (optional)
+NEXT_PUBLIC_APP_NAME="Resolution Agent"
+NEXT_PUBLIC_APP_DESCRIPTION="General-purpose AI agent for API exploration and data correlation"
 
 # Logging
 LOG_LEVEL=info
 ```
 
-### Step 5: Start Script
+### Step 5: Simplified Start
 
-**scripts/start.sh**:
+**No separate start script needed!** Just run:
 ```bash
-#!/bin/bash
-set -e
+# Development mode
+npm run dev
 
-echo "🚀 Starting Resolution Agent..."
-
-# Check if .env exists
-if [ ! -f .env ]; then
-  echo "❌ .env file not found. Copy .env.example to .env and configure."
-  exit 1
-fi
-
-# Check if MCP server is built
-if [ ! -f ../supply-chain-api-mcp/dist/index.js ]; then
-  echo "🔨 Building supply-chain-api-mcp..."
-  cd ../supply-chain-api-mcp && npm run build && cd ../resolution-agent
-fi
-
-# Install dependencies if needed
-if [ ! -d node_modules ]; then
-  echo "📦 Installing dependencies..."
-  npm install
-fi
-
-# Start all services concurrently
-echo "✅ Starting MCP server, agent backend, and UI..."
-npx concurrently \
-  --names "MCP,AGENT,UI" \
-  --prefix-colors "blue,green,magenta" \
-  "npm run mcp:dev" \
-  "npm run agent:dev" \
-  "npm run ui:dev"
+# Production build
+npm run build && npm start
 ```
 
+**Note**: MCP server is spawned automatically by the Next.js API route via stdio transport.
+
 ---
 
-## Phase 1: MVP Foundation
+## Phase 1: Simplified MVP (Vercel AI SDK Only)
 
-**Duration**: 2 weeks
-**Goal**: Deliver fully functional local development environment with one IT/DevOps workflow
+**Duration**: 5-7 days (1 week)
+**Goal**: General-purpose agent with free-flow conversation, API exploration, and data correlation
 
-### Task 1.1: Project Scaffolding (Day 1)
+**What We Build**:
+- ✅ Free-flow conversation with Claude/GPT-4
+- ✅ MCP tool integration (8 supply-chain-api tools)
+- ✅ Multi-API querying and data correlation
+- ✅ Dynamic API onboarding via MCP
+- ✅ Configurable LLM provider (OpenAI, Claude, Azure)
+- ✅ Real-time streaming responses
+- ✅ Tool call visualization
+
+**What We DON'T Build** (deferred to Phase 2):
+- ❌ LangGraph workflows
+- ❌ Level 2 autonomy with approval gates
+- ❌ YAML workflow definitions
+- ❌ Stateful workflow orchestration
+
+---
+
+### Task 1.1: Project Scaffolding (Day 1 - Morning)
 
 **Subtasks**:
-1. Create project structure (as per Step 3 above)
-2. Set up package.json with all dependencies
-3. Configure TypeScript, ESLint, Prettier
-4. Create .env.example and README.md
-5. Initialize Git repository
+1. **Clone customer-support-agent template** (as per Step 1 above)
+2. **Install additional dependencies** (MCP SDK, winston)
+3. **Configure environment variables** (.env.local)
+4. **Update README.md** with Resolution Agent description
+5. **Test that Next.js starts** (`npm run dev`)
 
 **Acceptance Criteria**:
+- customer-support-agent template cloned successfully
 - `npm install` succeeds without errors
-- TypeScript compiles without errors
-- All config files in place
+- Next.js dev server starts on port 3000
+- No console errors
 
-**Estimated Time**: 4 hours
+**Estimated Time**: 2 hours
 
 ---
 
-### Task 1.2: MCP Client Integration (Days 1-2)
+### Task 1.2: MCP Client Singleton (Day 1 - Afternoon)
 
-**Objective**: Connect to supply-chain-api-mcp via stdio transport.
+**Objective**: Create MCP client singleton that connects via stdio transport.
 
-**Implementation**:
+**File**: `lib/mcp-client.ts` (see [ARCHITECTURE.md Section 10](./ARCHITECTURE.md#section-10-mcp-conversion-process) for full code)
 
-**src/mcp/client.ts**:
+**Implementation Summary**:
 ```typescript
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { z } from 'zod';
 
-export class MCPClientManager {
-  private client: Client;
-  private tools: Map<string, any> = new Map();
+let mcpClient: Client | null = null;
 
-  constructor(private config: { serverPath: string }) {}
+export async function getMCPClient(): Promise<Client> {
+  if (mcpClient) return mcpClient;
 
-  async connect() {
-    console.log('Connecting to MCP server...');
+  const transport = new StdioClientTransport({
+    command: 'node',
+    args: [process.env.MCP_SERVER_PATH || '../supply-chain-api-mcp/dist/index.js'],
+  });
 
-    const transport = new StdioClientTransport({
-      command: 'node',
-      args: [this.config.serverPath]
-    });
+  mcpClient = new Client(
+    { name: 'resolution-agent', version: '1.0.0' },
+    { capabilities: { tools: {} } }
+  );
 
-    this.client = new Client({
-      name: 'resolution-agent',
-      version: '1.0.0'
-    }, {
-      capabilities: {}
-    });
+  await mcpClient.connect(transport);
+  console.log('✅ Connected to MCP server');
+  return mcpClient;
+}
 
-    await this.client.connect(transport);
-
-    // Discover available tools
-    const { tools } = await this.client.listTools();
-    console.log(`✅ Connected to MCP server with ${tools.length} tools`);
-
-    tools.forEach(tool => {
-      this.tools.set(tool.name, tool);
-    });
-  }
-
-  async callTool(name: string, args: Record<string, any>) {
-    if (!this.tools.has(name)) {
-      throw new Error(`Tool "${name}" not found`);
-    }
-
-    console.log(`Calling MCP tool: ${name}`, args);
-
-    const result = await this.client.callTool({
-      name,
-      arguments: args
-    });
-
-    return result.content;
-  }
-
-  getAvailableTools() {
-    return Array.from(this.tools.values());
-  }
-
-  async disconnect() {
-    await this.client.close();
-  }
+export async function getMCPTools() {
+  const client = await getMCPClient();
+  const { tools } = await client.listTools();
+  return tools;
 }
 ```
 
-**Tests** (tests/unit/mcp/client.test.ts):
+**Tests** (`tests/unit/mcp-client.test.ts`):
 ```typescript
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { MCPClientManager } from '../../../src/mcp/client';
+import { describe, it, expect } from 'vitest';
+import { getMCPClient, getMCPTools } from '@/lib/mcp-client';
 
-describe('MCPClientManager', () => {
-  let client: MCPClientManager;
-
-  beforeAll(async () => {
-    client = new MCPClientManager({
-      serverPath: '../supply-chain-api-mcp/dist/index.js'
-    });
-    await client.connect();
+describe('MCP Client', () => {
+  it('should connect to MCP server', async () => {
+    const client = await getMCPClient();
+    expect(client).toBeDefined();
   });
 
-  afterAll(async () => {
-    await client.disconnect();
-  });
-
-  it('should connect to MCP server', () => {
-    const tools = client.getAvailableTools();
+  it('should list all MCP tools', async () => {
+    const tools = await getMCPTools();
     expect(tools.length).toBeGreaterThan(0);
-  });
 
-  it('should list all 8 expected tools', () => {
-    const tools = client.getAvailableTools();
     const toolNames = tools.map(t => t.name);
-
     expect(toolNames).toContain('call_rest_api');
     expect(toolNames).toContain('call_graphql');
-    expect(toolNames).toContain('introspect_graphql_schema');
-    expect(toolNames).toContain('save_api_pattern');
-    expect(toolNames).toContain('search_learned_patterns');
-    expect(toolNames).toContain('get_service_stats');
-  });
-
-  it('should call a simple tool', async () => {
-    const result = await client.callTool('get_service_stats', {});
-    expect(result).toBeDefined();
   });
 });
 ```
 
 **Acceptance Criteria**:
 - MCP client connects successfully to supply-chain-api-mcp
-- All 8 tools discovered and available
+- Singleton pattern ensures one connection
+- Tools can be listed dynamically
 - Unit tests pass
 
-**Estimated Time**: 6 hours
+**Estimated Time**: 3 hours
 
 ---
 
-### Task 1.3: Vercel AI SDK Setup (Day 2)
+### Task 1.3: JSON Schema → Zod Converter (Day 2 - Morning)
 
-**Objective**: Configure multi-provider LLM integration.
+**Objective**: Convert MCP tool schemas (JSON Schema) to Zod schemas for Vercel AI SDK.
 
-**Implementation**:
+**File**: `lib/schema-converter.ts` (see [ARCHITECTURE.md Section 10](./ARCHITECTURE.md#section-10-mcp-conversion-process) for full code)
 
-**src/llm/client.ts**:
+**Implementation Summary**:
 ```typescript
-import { generateText, streamText, CoreMessage } from 'ai';
-import { openai } from '@ai-sdk/openai';
-import { anthropic } from '@ai-sdk/anthropic';
 import { z } from 'zod';
 
-export interface LLMConfig {
-  provider: 'openai' | 'claude' | 'azure';
-  model: string;
-  temperature?: number;
-  maxTokens?: number;
-}
+export function jsonSchemaToZod(jsonSchema: any): z.ZodObject<any> {
+  const shape: Record<string, z.ZodTypeAny> = {};
 
-export class LLMClient {
-  constructor(private config: LLMConfig) {}
+  for (const [key, value] of Object.entries(jsonSchema.properties || {})) {
+    const prop = value as any;
+    let zodType: z.ZodTypeAny;
 
-  private getModel() {
-    switch (this.config.provider) {
-      case 'openai':
-        return openai(this.config.model || 'gpt-4-turbo');
-      case 'claude':
-        return anthropic(this.config.model || 'claude-3-5-sonnet-20241022');
-      case 'azure':
-        throw new Error('Azure OpenAI not yet implemented');
+    switch (prop.type) {
+      case 'string':
+        zodType = prop.enum
+          ? z.enum(prop.enum as [string, ...string[]])
+          : z.string();
+        break;
+      case 'number':
+      case 'integer':
+        zodType = z.number();
+        if (prop.type === 'integer') zodType = zodType.int();
+        break;
+      case 'boolean':
+        zodType = z.boolean();
+        break;
+      case 'object':
+        zodType = prop.properties
+          ? jsonSchemaToZod(prop)
+          : z.record(z.any());
+        break;
+      case 'array':
+        zodType = z.array(convertSingleType(prop.items || {}));
+        break;
       default:
-        throw new Error(`Unknown provider: ${this.config.provider}`);
+        zodType = z.any();
     }
+
+    if (prop.description) zodType = zodType.describe(prop.description);
+    if (!jsonSchema.required?.includes(key)) zodType = zodType.optional();
+
+    shape[key] = zodType;
   }
 
-  async generate(
-    messages: CoreMessage[],
-    tools?: Record<string, any>
-  ) {
-    return await generateText({
-      model: this.getModel(),
-      messages,
-      tools,
-      temperature: this.config.temperature ?? 0.7,
-      maxTokens: this.config.maxTokens ?? 4000,
-      maxSteps: 5  // Allow multi-step tool calling
-    });
-  }
-
-  async stream(
-    messages: CoreMessage[],
-    tools?: Record<string, any>
-  ) {
-    return await streamText({
-      model: this.getModel(),
-      messages,
-      tools,
-      temperature: this.config.temperature ?? 0.7,
-      maxTokens: this.config.maxTokens ?? 4000,
-      maxSteps: 5
-    });
-  }
+  return z.object(shape).strict();
 }
 ```
 
-**Tests** (tests/unit/llm/client.test.ts):
+**Tests** (`tests/unit/schema-converter.test.ts`):
 ```typescript
 import { describe, it, expect } from 'vitest';
-import { LLMClient } from '../../../src/llm/client';
+import { jsonSchemaToZod } from '@/lib/schema-converter';
 
-describe('LLMClient', () => {
-  it('should create OpenAI client', () => {
-    const client = new LLMClient({
-      provider: 'openai',
-      model: 'gpt-4-turbo'
-    });
-    expect(client).toBeDefined();
+describe('JSON Schema to Zod Converter', () => {
+  it('should convert simple string property', () => {
+    const jsonSchema = {
+      type: 'object',
+      properties: {
+        name: { type: 'string' }
+      },
+      required: ['name']
+    };
+
+    const zodSchema = jsonSchemaToZod(jsonSchema);
+    const result = zodSchema.safeParse({ name: 'test' });
+    expect(result.success).toBe(true);
   });
 
-  it('should create Claude client', () => {
-    const client = new LLMClient({
-      provider: 'claude',
-      model: 'claude-3-5-sonnet-20241022'
-    });
-    expect(client).toBeDefined();
+  it('should convert enum property', () => {
+    const jsonSchema = {
+      type: 'object',
+      properties: {
+        method: { type: 'string', enum: ['GET', 'POST'] }
+      },
+      required: ['method']
+    };
+
+    const zodSchema = jsonSchemaToZod(jsonSchema);
+    const result = zodSchema.safeParse({ method: 'GET' });
+    expect(result.success).toBe(true);
   });
 
-  it('should generate text response', async () => {
-    const client = new LLMClient({
-      provider: 'openai',
-      model: 'gpt-4-turbo'
-    });
+  it('should handle optional properties', () => {
+    const jsonSchema = {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        age: { type: 'number' }
+      },
+      required: ['name']
+    };
 
-    const result = await client.generate([
-      { role: 'user', content: 'Say "Hello"' }
-    ]);
-
-    expect(result.text).toContain('Hello');
-  }, 30000);
+    const zodSchema = jsonSchemaToZod(jsonSchema);
+    const result = zodSchema.safeParse({ name: 'test' });
+    expect(result.success).toBe(true);
+  });
 });
 ```
 
 **Acceptance Criteria**:
-- LLM client supports OpenAI and Claude providers
-- Can generate text responses
-- Can stream responses
+- Converts string, number, boolean, object, array types
+- Handles enums correctly
+- Marks optional vs required properties
 - Unit tests pass
+
+**Estimated Time**: 3 hours
+
+---
+
+### Task 1.4: MCP → Vercel Tool Converter (Day 2 - Afternoon)
+
+**Objective**: Bridge MCP tools to Vercel AI SDK format with automatic execution.
+
+**File**: `lib/mcp-to-vercel.ts` (see [ARCHITECTURE.md Section 10](./ARCHITECTURE.md#section-10-mcp-conversion-process) for full code)
+
+**Implementation Summary**:
+```typescript
+import { tool } from 'ai';
+import { getMCPClient, getMCPTools } from './mcp-client';
+import { jsonSchemaToZod } from './schema-converter';
+
+export async function convertMCPToolToVercelTool(mcpToolName: string) {
+  const tools = await getMCPTools();
+  const mcpTool = tools.find((t) => t.name === mcpToolName);
+
+  if (!mcpTool) {
+    throw new Error(`MCP tool "${mcpToolName}" not found`);
+  }
+
+  return tool({
+    description: mcpTool.description || `Execute ${mcpToolName}`,
+    parameters: jsonSchemaToZod(mcpTool.inputSchema),
+    execute: async (params) => {
+      console.log(`[MCP Tool] ${mcpToolName}`, params);
+
+      const mcpClient = await getMCPClient();
+      const result = await mcpClient.callTool({
+        name: mcpToolName,
+        arguments: params,
+      });
+
+      // Parse text content if it's JSON
+      if (result.content?.[0]?.type === 'text') {
+        try {
+          return JSON.parse(result.content[0].text);
+        } catch {
+          return { text: result.content[0].text };
+        }
+      }
+
+      return result;
+    },
+  });
+}
+
+export async function getAllVercelTools() {
+  const mcpTools = await getMCPTools();
+  const vercelTools: Record<string, any> = {};
+
+  for (const mcpTool of mcpTools) {
+    const vercelTool = await convertMCPToolToVercelTool(mcpTool.name);
+    vercelTools[mcpTool.name] = vercelTool;
+  }
+
+  return vercelTools;
+}
+```
+
+**Tests** (`tests/unit/mcp-to-vercel.test.ts`):
+```typescript
+import { describe, it, expect } from 'vitest';
+import { getAllVercelTools, convertMCPToolToVercelTool } from '@/lib/mcp-to-vercel';
+
+describe('MCP to Vercel Tool Converter', () => {
+  it('should convert all MCP tools to Vercel format', async () => {
+    const tools = await getAllVercelTools();
+    expect(Object.keys(tools).length).toBeGreaterThan(0);
+  });
+
+  it('should convert call_rest_api tool', async () => {
+    const tool = await convertMCPToolToVercelTool('call_rest_api');
+    expect(tool).toBeDefined();
+    expect(tool.description).toBeDefined();
+    expect(tool.parameters).toBeDefined();
+  });
+});
+```
+
+**Acceptance Criteria**:
+- All MCP tools converted to Vercel AI SDK format
+- Tool execution works correctly
+- JSON parsing handles text responses
+- Unit tests pass
+
+**Estimated Time**: 3 hours
+
+---
+
+### Task 1.5: Chat API Route with System Prompt (Day 3 - Morning)
+
+**Objective**: Create Next.js API route with Vercel AI SDK streamText and general-purpose system prompt.
+
+**File**: `app/api/chat/route.ts` (see [ARCHITECTURE.md Section 10](./ARCHITECTURE.md#section-10-mcp-conversion-process) for full code)
+
+**Implementation Summary**:
+```typescript
+import { streamText } from 'ai';
+import { anthropic } from '@ai-sdk/anthropic';
+import { openai } from '@ai-sdk/openai';
+import { getAllVercelTools } from '@/lib/mcp-to-vercel';
+
+export async function POST(req: Request) {
+  const { messages, provider = 'anthropic', modelId } = await req.json();
+
+  // Get all MCP tools converted to Vercel AI SDK format
+  const tools = await getAllVercelTools();
+
+  // Select model based on provider
+  const model =
+    provider === 'openai'
+      ? openai(modelId || 'gpt-4-turbo')
+      : anthropic(modelId || 'claude-3-5-sonnet-20241022');
+
+  // System prompt for general-purpose agent
+  const systemPrompt = `You are a helpful AI assistant with access to supply-chain APIs and other tools.
+
+You can:
+- Query multiple APIs to gather information
+- Correlate data across different services
+- Search for patterns in API usage
+- Help users explore API structures
+
+When correlating data:
+- Use multiple tool calls to gather information from different sources
+- Analyze the data to find discrepancies or patterns
+- Provide clear explanations of your findings
+
+Be conversational and helpful. Ask clarifying questions when needed.`;
+
+  const result = await streamText({
+    model,
+    system: systemPrompt,
+    messages,
+    tools,
+    maxSteps: 10, // Allow multi-step tool usage
+    onStepFinish: (step) => {
+      console.log('Step finished:', {
+        toolCalls: step.toolCalls,
+        toolResults: step.toolResults,
+      });
+    },
+  });
+
+  return result.toDataStreamResponse();
+}
+```
+
+**File**: `lib/prompts.ts` (system prompts):
+```typescript
+export const GENERAL_PURPOSE_SYSTEM_PROMPT = `You are a helpful AI assistant with access to supply-chain APIs and other tools.
+
+You can:
+- Query multiple APIs to gather information
+- Correlate data across different services
+- Search for patterns in API usage
+- Help users explore API structures
+- Search GitHub repositories for code examples
+
+When correlating data:
+- Use multiple tool calls to gather information from different sources
+- Analyze the data to find discrepancies or patterns
+- Provide clear explanations of your findings
+
+Be conversational and helpful. Ask clarifying questions when needed.`;
+```
+
+**Acceptance Criteria**:
+- API route handles POST requests
+- Streaming responses work correctly
+- Multi-step tool usage with `maxSteps: 10`
+- Tool calls logged via `onStepFinish`
+- Provider selection (OpenAI/Claude) works
 
 **Estimated Time**: 4 hours
 
 ---
 
-### Task 1.4: LangGraph Agent Setup (Days 3-4)
+### Task 1.6: Chat UI with shadcn/ui (Day 3 - Afternoon & Day 4 - Morning)
 
-**Objective**: Create basic LangGraph workflow with state management.
+**Objective**: Adapt customer-support-agent UI for general-purpose conversations.
 
-**Implementation**:
-
-**src/agent/state.ts**:
-```typescript
-import { Annotation } from '@langchain/langgraph';
-
-export const AgentState = Annotation.Root({
-  messages: Annotation<any[]>({
-    reducer: (x, y) => x.concat(y),
-    default: () => []
-  }),
-  incident: Annotation<{
-    type?: string;
-    description?: string;
-    severity?: string;
-  }>({
-    reducer: (x, y) => ({ ...x, ...y }),
-    default: () => ({})
-  }),
-  investigation: Annotation<{
-    apiCalls: any[];
-    findings: string[];
-  }>({
-    reducer: (x, y) => ({
-      apiCalls: [...(x?.apiCalls || []), ...(y?.apiCalls || [])],
-      findings: [...(x?.findings || []), ...(y?.findings || [])]
-    }),
-    default: () => ({ apiCalls: [], findings: [] })
-  }),
-  actions: Annotation<{
-    suggested: any[];
-    approved: any[];
-    executed: any[];
-  }>({
-    reducer: (x, y) => ({
-      suggested: [...(x?.suggested || []), ...(y?.suggested || [])],
-      approved: [...(x?.approved || []), ...(y?.approved || [])],
-      executed: [...(x?.executed || []), ...(y?.executed || [])]
-    }),
-    default: () => ({ suggested: [], approved: [], executed: [] })
-  }),
-  status: Annotation<'investigating' | 'awaiting_approval' | 'executing' | 'completed' | 'failed'>({
-    reducer: (x, y) => y,
-    default: () => 'investigating'
-  })
-});
-
-export type AgentStateType = typeof AgentState.State;
-```
-
-**src/agent/nodes/classify.ts**:
-```typescript
-import { AgentStateType } from '../state';
-import { LLMClient } from '../../llm/client';
-
-export async function classifyIncidentNode(
-  state: AgentStateType,
-  config: { llm: LLMClient }
-): Promise<Partial<AgentStateType>> {
-  const lastMessage = state.messages[state.messages.length - 1];
-  const description = lastMessage.content;
-
-  const result = await config.llm.generate([
-    {
-      role: 'system',
-      content: `You are an incident classification expert. Analyze the incident and classify it.
-
-Categories:
-- service_down: Service is completely unreachable
-- performance_degradation: Service is slow or timing out
-- auth_failure: Authentication or authorization errors
-- data_error: Incorrect or missing data
-
-Return JSON only: { "type": string, "severity": "low"|"medium"|"high"|"critical", "confidence": number }`
-    },
-    {
-      role: 'user',
-      content: `Classify this incident: "${description}"`
-    }
-  ]);
-
-  const classification = JSON.parse(result.text);
-
-  return {
-    incident: {
-      type: classification.type,
-      description,
-      severity: classification.severity
-    },
-    messages: [
-      {
-        role: 'assistant',
-        content: `Incident classified as **${classification.type}** with **${classification.severity}** severity (${Math.round(classification.confidence * 100)}% confidence)`
-      }
-    ]
-  };
-}
-```
-
-**src/agent/graphs/service-down.ts**:
-```typescript
-import { StateGraph, END } from '@langchain/langgraph';
-import { AgentState } from '../state';
-import { classifyIncidentNode } from '../nodes/classify';
-
-export function createServiceDownGraph(config: any) {
-  const workflow = new StateGraph(AgentState)
-    .addNode('classify', (state) => classifyIncidentNode(state, config))
-    .addNode('investigate', (state) => investigateNode(state, config))
-    .addNode('suggest_actions', (state) => suggestActionsNode(state, config))
-    .addNode('await_approval', (state) => awaitApprovalNode(state, config))
-    .addNode('execute_actions', (state) => executeActionsNode(state, config))
-    .addEdge('__start__', 'classify')
-    .addEdge('classify', 'investigate')
-    .addEdge('investigate', 'suggest_actions')
-    .addEdge('suggest_actions', 'await_approval')
-    .addConditionalEdges('await_approval', shouldExecute, {
-      execute: 'execute_actions',
-      end: END
-    })
-    .addEdge('execute_actions', END);
-
-  return workflow.compile();
-}
-
-function shouldExecute(state: any) {
-  return state.actions.approved.length > 0 ? 'execute' : 'end';
-}
-```
-
-**Acceptance Criteria**:
-- LangGraph workflow compiles successfully
-- State management works correctly
-- Nodes can be executed sequentially
-- Unit tests pass
-
-**Estimated Time**: 12 hours
-
----
-
-### Task 1.5: Express API Server (Day 4)
-
-**Objective**: Create HTTP API for chat interface.
-
-**Implementation**:
-
-**src/server/index.ts**:
-```typescript
-import express from 'express';
-import cors from 'cors';
-import dotenv from 'dotenv';
-import { chatRouter } from './routes/chat';
-import { workflowRouter } from './routes/workflows';
-import { MCPClientManager } from '../mcp/client';
-import { LLMClient } from '../llm/client';
-
-dotenv.config();
-
-const app = express();
-const port = process.env.AGENT_PORT || 4000;
-
-// Middleware
-app.use(cors());
-app.use(express.json());
-
-// Initialize MCP client
-const mcpClient = new MCPClientManager({
-  serverPath: process.env.MCP_SERVER_PATH!
-});
-
-// Initialize LLM client
-const llmClient = new LLMClient({
-  provider: process.env.LLM_PROVIDER as any,
-  model: process.env.OPENAI_MODEL || process.env.ANTHROPIC_MODEL || ''
-});
-
-// Routes
-app.use('/api/chat', chatRouter({ mcpClient, llmClient }));
-app.use('/api/workflows', workflowRouter());
-
-// Health check
-app.get('/health', (req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
-});
-
-// Start server
-async function start() {
-  await mcpClient.connect();
-  console.log('✅ MCP client connected');
-
-  app.listen(port, () => {
-    console.log(`🚀 Agent backend running on http://localhost:${port}`);
-  });
-}
-
-start().catch(console.error);
-
-// Graceful shutdown
-process.on('SIGINT', async () => {
-  await mcpClient.disconnect();
-  process.exit(0);
-});
-```
-
-**src/server/routes/chat.ts**:
-```typescript
-import { Router } from 'express';
-import { createServiceDownGraph } from '../../agent/graphs/service-down';
-
-export function chatRouter(deps: { mcpClient: any; llmClient: any }) {
-  const router = Router();
-
-  router.post('/', async (req, res) => {
-    try {
-      const { message } = req.body;
-
-      // Create workflow
-      const graph = createServiceDownGraph({
-        llm: deps.llmClient,
-        mcp: deps.mcpClient
-      });
-
-      // Execute workflow
-      const result = await graph.invoke({
-        messages: [{ role: 'user', content: message }]
-      });
-
-      res.json({ success: true, result });
-    } catch (error: any) {
-      res.status(500).json({ success: false, error: error.message });
-    }
-  });
-
-  return router;
-}
-```
-
-**Acceptance Criteria**:
-- Express server starts successfully
-- `/api/chat` endpoint accepts POST requests
-- `/health` endpoint returns status
-- Can invoke LangGraph workflows
-
-**Estimated Time**: 6 hours
-
----
-
-### Task 1.6: Next.js + assistant-ui (Days 5-6)
-
-**Objective**: Create browser-based chat interface.
-
-**Implementation**:
-
-**ui/app/page.tsx**:
+**File**: `app/page.tsx`:
 ```typescript
 'use client';
 
-import { AgentChat } from '../components/AgentChat';
+import { ChatInterface } from '@/components/ChatInterface';
 
 export default function Home() {
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center p-4">
+    <main className="flex min-h-screen flex-col items-center justify-center p-4 bg-gray-50">
       <div className="w-full max-w-4xl">
-        <h1 className="text-3xl font-bold mb-6 text-center">
+        <h1 className="text-3xl font-bold mb-2 text-center">
           Resolution Agent
         </h1>
-        <AgentChat />
+        <p className="text-gray-600 text-center mb-6">
+          General-purpose AI agent for API exploration and data correlation
+        </p>
+        <ChatInterface />
       </div>
     </main>
   );
 }
 ```
 
-**ui/components/AgentChat.tsx**:
+**File**: `components/ChatInterface.tsx` (based on customer-support-agent pattern):
 ```typescript
 'use client';
 
-import { useChat } from '@assistant-ui/react';
-import { Thread } from '@assistant-ui/react';
+import { useChat } from 'ai/react';
+import { MessageList } from './MessageList';
+import { ChatInput } from './ChatInput';
+import { ToolCallCard } from './ToolCallCard';
 
-export function AgentChat() {
+export function ChatInterface() {
+  const { messages, input, handleInputChange, handleSubmit, isLoading } = useChat({
+    api: '/api/chat',
+    body: {
+      provider: process.env.NEXT_PUBLIC_LLM_PROVIDER || 'anthropic',
+      modelId: process.env.NEXT_PUBLIC_MODEL_ID,
+    },
+  });
+
   return (
-    <div className="border rounded-lg shadow-lg h-[600px] bg-white">
-      <Thread />
+    <div className="flex flex-col h-[700px] border rounded-lg shadow-lg bg-white">
+      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        <MessageList messages={messages} />
+      </div>
+
+      <div className="border-t p-4">
+        <ChatInput
+          input={input}
+          handleInputChange={handleInputChange}
+          handleSubmit={handleSubmit}
+          isLoading={isLoading}
+        />
+      </div>
     </div>
   );
 }
 ```
 
-**ui/lib/runtime.ts**:
+**File**: `components/ToolCallCard.tsx`:
 ```typescript
-import { useExternalStoreRuntime } from '@assistant-ui/react';
+import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 
-export function useAgentRuntime() {
-  return useExternalStoreRuntime({
-    baseURL: 'http://localhost:4000/api/chat',
-    onError: (error) => {
-      console.error('Agent error:', error);
-    }
-  });
+export function ToolCallCard({ toolCall }: { toolCall: any }) {
+  return (
+    <Card className="bg-blue-50 border-blue-200">
+      <CardHeader>
+        <CardTitle className="text-sm font-mono text-blue-700">
+          🔧 {toolCall.toolName}
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        <pre className="text-xs overflow-x-auto">
+          {JSON.stringify(toolCall.args, null, 2)}
+        </pre>
+        {toolCall.result && (
+          <div className="mt-2 text-xs text-gray-600">
+            <strong>Result:</strong>
+            <pre>{JSON.stringify(toolCall.result, null, 2)}</pre>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
 }
 ```
 
 **Acceptance Criteria**:
-- Next.js app runs on port 3000
-- Chat interface renders correctly
-- Can send messages to backend
-- Receives and displays responses
+- Chat interface adapted from customer-support-agent
+- Uses shadcn/ui components (NOT assistant-ui)
+- Real-time streaming with Vercel AI SDK `useChat`
+- Tool calls displayed with ToolCallCard
+- Responsive design
 
-**Estimated Time**: 8 hours
+**Estimated Time**: 6 hours
 
 ---
 
-### Task 1.7: Service Down Workflow (Days 6-7)
+### Task 1.7: Settings & Configuration UI (Day 4 - Afternoon)
 
-**Objective**: Implement complete "Service Down Investigation" workflow.
+**Objective**: Add configurable LLM provider and settings.
 
-**Implementation**:
+**File**: `config/settings.ts`:
+```typescript
+export interface AppSettings {
+  llmProvider: 'openai' | 'anthropic';
+  modelId?: string;
+  maxSteps: number;
+  mcpServerPath: string;
+}
 
-**workflows/service-down.yaml**:
-```yaml
-name: Service Down Investigation
-description: Investigate why a service is unreachable and suggest fixes
-version: 1.0.0
-
-initial_state:
-  status: investigating
-
-steps:
-  - name: classify_incident
-    type: reasoning
-    llm_prompt: |
-      Classify this incident into one of:
-      - service_down, performance_degradation, auth_failure, data_error
-
-  - name: check_service_health
-    type: tool_call
-    tool: call_rest_api
-    description: Check if service responds to health check endpoint
-    approval_required: false
-    parameters:
-      method: GET
-      path: /health
-
-  - name: analyze_response
-    type: reasoning
-    llm_prompt: |
-      Analyze the health check response. If service is down:
-      1. Check status code (2xx = healthy, 5xx = server error, timeout = unreachable)
-      2. Check response time
-      3. Suggest next investigation steps
-
-  - name: search_similar_incidents
-    type: tool_call
-    tool: search_learned_patterns
-    description: Search for similar incidents that were resolved successfully
-    approval_required: false
-    parameters:
-      query: ${incident.type}
-      limit: 5
-
-  - name: suggest_fix
-    type: reasoning
-    llm_prompt: |
-      Based on the investigation and similar incidents, suggest:
-      1. Root cause hypothesis
-      2. Recommended actions (with approval)
-      3. Expected outcome
-
-  - name: await_approval
-    type: approval
-    description: Wait for user to approve suggested actions
-
-  - name: execute_fix
-    type: tool_call
-    tool: call_rest_api
-    description: Execute the approved fix (e.g., restart service)
-    approval_required: true
-    condition: actions.approved.length > 0
-
-  - name: verify_fix
-    type: tool_call
-    tool: call_rest_api
-    description: Verify service is now healthy
-    approval_required: false
-
-  - name: save_resolution
-    type: tool_call
-    tool: save_api_pattern
-    description: Save successful resolution as a pattern
-    approval_required: false
-    condition: status == 'completed'
+export function getSettings(): AppSettings {
+  return {
+    llmProvider: (process.env.LLM_PROVIDER as any) || 'anthropic',
+    modelId: process.env.OPENAI_MODEL || process.env.ANTHROPIC_MODEL,
+    maxSteps: parseInt(process.env.AGENT_MAX_STEPS || '10', 10),
+    mcpServerPath: process.env.MCP_SERVER_PATH || '../supply-chain-api-mcp/dist/index.js',
+  };
+}
 ```
 
-**Implement all workflow nodes** in `src/agent/nodes/`:
-- investigate.ts
-- suggest_actions.ts
-- await_approval.ts
-- execute_actions.ts
+**File**: `components/SettingsPanel.tsx` (optional UI):
+```typescript
+'use client';
+
+import { useState } from 'react';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+
+export function SettingsPanel() {
+  const [provider, setProvider] = useState('anthropic');
+
+  return (
+    <div className="p-4 border rounded-lg bg-gray-50">
+      <h3 className="font-semibold mb-2">Settings</h3>
+      <Select value={provider} onValueChange={setProvider}>
+        <SelectTrigger>
+          <SelectValue placeholder="Select provider" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="anthropic">Claude (Anthropic)</SelectItem>
+          <SelectItem value="openai">GPT-4 (OpenAI)</SelectItem>
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+```
 
 **Acceptance Criteria**:
-- Complete workflow executes end-to-end
-- All steps execute in correct order
-- Approval step blocks execution
-- Pattern saved on successful resolution
+- Provider can be configured via environment variables
+- Settings accessible from UI (optional)
+- Model selection works correctly
 
-**Estimated Time**: 12 hours
+**Estimated Time**: 3 hours
 
 ---
 
-### Task 1.8: Integration Testing (Day 8)
+### Task 1.8: Integration Testing & General-Purpose Use Cases (Day 5)
 
-**Objective**: Create end-to-end tests for MVP.
+**Objective**: Test end-to-end chat flow and validate general-purpose use cases.
 
 **Implementation**:
 
-**tests/integration/service-down.test.ts**:
+**tests/integration/chat-flow.test.ts**:
 ```typescript
-import { describe, it, expect, beforeAll } from 'vitest';
-import { createServiceDownGraph } from '../../src/agent/graphs/service-down';
+import { describe, it, expect } from 'vitest';
+import { POST } from '@/app/api/chat/route';
 
-describe('Service Down Workflow', () => {
-  let graph: any;
-
-  beforeAll(() => {
-    // Set up test environment
-  });
-
-  it('should classify service down incident correctly', async () => {
-    const result = await graph.invoke({
-      messages: [
-        { role: 'user', content: 'API server at api.example.com is not responding' }
-      ]
+describe('Chat API Integration', () => {
+  it('should handle simple question', async () => {
+    const req = new Request('http://localhost:3000/api/chat', {
+      method: 'POST',
+      body: JSON.stringify({
+        messages: [{ role: 'user', content: 'What tools do you have access to?' }],
+        provider: 'anthropic',
+      }),
     });
 
-    expect(result.incident.type).toBe('service_down');
+    const response = await POST(req);
+    expect(response.status).toBe(200);
   });
 
-  it('should suggest actions after investigation', async () => {
-    // Test implementation
-  });
+  it('should invoke MCP tools for API exploration', async () => {
+    const req = new Request('http://localhost:3000/api/chat', {
+      method: 'POST',
+      body: JSON.stringify({
+        messages: [
+          { role: 'user', content: 'Call the get_service_stats tool to see API usage patterns' },
+        ],
+        provider: 'anthropic',
+      }),
+    });
 
-  it('should wait for approval before executing actions', async () => {
-    // Test implementation
+    const response = await POST(req);
+    expect(response.status).toBe(200);
   });
 });
 ```
 
-**Acceptance Criteria**:
-- All integration tests pass
-- End-to-end workflow tested
-- Edge cases covered
-
-**Estimated Time**: 8 hours
-
----
-
-### Task 1.9: Documentation & Polish (Days 9-10)
-
-**Subtasks**:
-1. Write comprehensive README.md
-2. Document all environment variables
-3. Create video demo (optional)
-4. Polish UI styling
-5. Add error handling and logging
+**Manual Testing Checklist** (general-purpose use cases):
+- [ ] **API Exploration**: "Show me all available services in the supply-chain API"
+- [ ] **Data Correlation**: "Compare member accumulator data across services X and Y"
+- [ ] **Pattern Discovery**: "Search for learned patterns related to authentication"
+- [ ] **Multi-step Tool Usage**: "Investigate service A, then call service B to correlate data"
+- [ ] **Free-flow Conversation**: "What can you help me with?"
+- [ ] **Tool Call Visualization**: Tool calls display correctly in UI
 
 **Acceptance Criteria**:
-- README.md has setup instructions
-- All code commented
-- No console errors
-
-**Estimated Time**: 12 hours
-
----
-
-## Phase 2: Enhanced Workflows
-
-**Duration**: 1 week
-**Goal**: Add more IT/DevOps workflows and improve UI
-
-### Task 2.1: API Performance Degradation Workflow
-
-Implement workflow for investigating slow API responses.
-
-**Estimated Time**: 8 hours
-
-### Task 2.2: Auth Failure Diagnosis Workflow
-
-Implement workflow for diagnosing authentication issues.
-
-**Estimated Time**: 8 hours
-
-### Task 2.3: Pattern Learning Integration
-
-Enhance pattern learning to suggest similar resolutions proactively.
+- Integration tests pass
+- All general-purpose use cases validated
+- Multi-step tool usage works (maxSteps: 10)
 
 **Estimated Time**: 6 hours
 
-### Task 2.4: Workflow Visualization
+---
 
-Add visual representation of workflow execution in UI.
+### Task 1.9: Documentation & Polish (Days 6-7)
+
+**Subtasks**:
+1. **Write comprehensive README.md**
+   - Setup instructions (clone template, install deps, configure .env)
+   - Architecture overview (MCP conversion process)
+   - General-purpose use cases
+   - Deployment instructions
+
+2. **Update environment variables documentation**
+   - Document all .env variables
+   - Add examples for different providers
+
+3. **Polish UI styling**
+   - Improve tool call card styling
+   - Add loading states
+   - Add error handling
+
+4. **Add logging and error handling**
+   - Winston logger for MCP client
+   - Error boundaries in UI
+   - Graceful MCP connection failures
+
+5. **Code comments and inline documentation**
+
+**Acceptance Criteria**:
+- README.md has complete setup instructions
+- All environment variables documented
+- UI polished and user-friendly
+- Error handling in place
+- No console errors
 
 **Estimated Time**: 10 hours
 
-### Task 2.5: Approval UI Enhancement
+---
 
-Improve approval interface with more context and options.
+## Phase 2: LangGraph Integration (Future Enhancement)
+
+**Duration**: 1-2 weeks
+**Goal**: Add LangGraph for stateful workflows requiring Level 2 autonomy (human approval)
+
+**When to Start Phase 2**: Only when you need one or more of:
+- Multi-step workflows with persistent state
+- Human approval gates for dangerous operations
+- Complex branching logic based on investigation results
+- Workflow visualization and debugging
+
+### Task 2.1: LangGraph Agent Setup
+
+**Objective**: Add LangGraph for stateful workflow orchestration.
+
+**New Dependencies**:
+```bash
+npm install @langchain/langgraph @langchain/core
+```
+
+**Implementation**:
+- Create `src/agent/state.ts` for agent state schema
+- Create `src/agent/nodes/` for workflow nodes
+- Create `src/agent/graphs/` for workflow graph definitions
+- Integrate with existing Vercel AI SDK chat endpoint
+
+**Estimated Time**: 12 hours
+
+### Task 2.2: Service Investigation with Approval Workflow
+
+**Objective**: Implement IT/DevOps workflow requiring approval before executing fixes.
+
+**Features**:
+- Classify incident (service_down, performance_degradation, auth_failure)
+- Investigate using MCP tools
+- Suggest fixes
+- **Await approval** from user
+- Execute approved fix
+- Save resolution pattern
+
+**Estimated Time**: 10 hours
+
+### Task 2.3: Workflow Visualization UI
+
+**Objective**: Add visual representation of LangGraph workflow execution.
+
+**Features**:
+- Display workflow graph
+- Show current node status
+- Highlight decision points
+- Approval interface
+
+**Estimated Time**: 10 hours
+
+### Task 2.4: Pattern Learning Enhancement
+
+**Objective**: Use saved patterns to suggest similar resolutions proactively.
+
+**Features**:
+- Search learned patterns during investigation
+- Rank patterns by relevance
+- Display similar past resolutions
 
 **Estimated Time**: 6 hours
 
 ---
 
-## Phase 3: Advanced Features
+## Phase 3: Production-Ready Features (Future)
 
-**Duration**: 2 weeks
-**Goal**: Multi-agent collaboration, Slack integration, advanced learning
+**Duration**: 2-3 weeks
+**Goal**: Team collaboration, deployment, analytics, and advanced features
+
+**Prerequisites**: Phase 2 (LangGraph integration) completed
 
 ### Task 3.1: Multi-Agent Collaboration
 
-Implement investigator + resolver agent collaboration.
+**Objective**: Implement investigator + resolver agent collaboration using LangGraph multi-agent patterns.
+
+**Features**:
+- Investigator agent: API exploration, pattern discovery
+- Resolver agent: Fix execution, verification
+- Agent handoff and communication
 
 **Estimated Time**: 16 hours
 
-### Task 3.2: Slack Bot Integration
+### Task 3.2: Slack/Teams Bot Integration
 
-Add Slack bot interface for team use.
+**Objective**: Add Slack or Microsoft Teams bot interface for team use.
+
+**Features**:
+- Slack slash commands
+- Incident notifications
+- Approval requests via Slack
+- Team collaboration
 
 **Estimated Time**: 12 hours
 
-### Task 3.3: Resolution History & Analytics
+### Task 3.3: Resolution History & Analytics Dashboard
 
-Track and visualize resolution history over time.
+**Objective**: Track and visualize resolution patterns over time.
 
-**Estimated Time**: 10 hours
+**Features**:
+- Resolution success rates
+- Common incident types
+- Tool usage statistics
+- Pattern effectiveness
 
-### Task 3.4: Workflow Configuration UI
+**Estimated Time**: 12 hours
 
-Allow users to create/edit workflows via UI.
+### Task 3.4: Dynamic Workflow Configuration
+
+**Objective**: Allow users to create/edit workflows via UI (for LangGraph workflows).
+
+**Features**:
+- Visual workflow editor
+- YAML workflow import/export
+- Custom node creation
+- Workflow testing
 
 **Estimated Time**: 16 hours
+
+### Task 3.5: Deployment & Security
+
+**Objective**: Production deployment with authentication and authorization.
+
+**Features**:
+- Vercel deployment
+- API authentication (OAuth, API keys)
+- Role-based access control
+- Audit logging
+
+**Estimated Time**: 12 hours
 
 ---
 
@@ -1118,66 +1081,118 @@ Allow users to create/edit workflows via UI.
 
 ## Timeline & Milestones
 
-### Week 1-2: Phase 1 MVP
-- **Day 1-2**: Project setup, MCP + LLM integration
-- **Day 3-4**: LangGraph agent + Express server
-- **Day 5-6**: Next.js UI + service down workflow
-- **Day 7-8**: Integration testing
-- **Day 9-10**: Documentation & polish
+### Week 1: Phase 1 - Simplified MVP (5-7 days)
 
-**Milestone**: Demo-able MVP with one working workflow
+**Day 1**:
+- Morning: Project scaffolding (clone customer-support-agent template)
+- Afternoon: MCP Client Singleton implementation
 
-### Week 3: Phase 2
-- **Day 11-13**: Additional workflows (API performance, auth failure)
-- **Day 14-15**: Pattern learning + workflow visualization
-- **Day 16-17**: UI enhancements + testing
+**Day 2**:
+- Morning: JSON Schema → Zod converter
+- Afternoon: MCP → Vercel tool converter
 
-**Milestone**: Production-ready with 3 workflows
+**Day 3**:
+- Morning: Chat API route with streamText
+- Afternoon: Chat UI adaptation (shadcn/ui)
 
-### Week 4-5: Phase 3
-- **Day 18-21**: Multi-agent collaboration
-- **Day 22-24**: Slack integration
-- **Day 25-28**: Analytics + workflow configuration UI
+**Day 4**:
+- Morning: Complete UI components (MessageList, ToolCallCard)
+- Afternoon: Settings & configuration
 
-**Milestone**: Team-ready platform with advanced features
+**Day 5**:
+- Integration testing & general-purpose use case validation
+
+**Days 6-7**:
+- Documentation, polish, error handling
+
+**Milestone**: ✅ Demo-able general-purpose agent with free-flow conversation, API exploration, and data correlation
+
+---
+
+### Future Phases (When Needed)
+
+**Week 2-3: Phase 2** - LangGraph Integration (when complex workflows needed)
+- **Week 2**: LangGraph setup, stateful workflows, approval gates
+- **Week 3**: Workflow visualization, pattern learning
+
+**Milestone**: ✅ Level 2 autonomy with human approval for IT/DevOps workflows
+
+**Week 4-6: Phase 3** - Production Features (team collaboration, deployment)
+- **Week 4-5**: Multi-agent collaboration, Slack/Teams bot
+- **Week 6**: Analytics, workflow configuration UI, deployment
+
+**Milestone**: ✅ Production-ready team platform
 
 ---
 
 ## Success Metrics
 
-### Phase 1 Success Criteria
+### Phase 1 Success Criteria (Week 1)
 
-- ✅ Single command starts entire system
-- ✅ Service down workflow completes end-to-end
-- ✅ Level 2 autonomy works (approval required)
-- ✅ Pattern learning saves successful resolutions
-- ✅ All tests pass
-- ✅ Documentation complete
+- ✅ `npm run dev` starts Next.js app successfully
+- ✅ MCP client connects to supply-chain-api-mcp
+- ✅ All 8 MCP tools converted to Vercel AI SDK format
+- ✅ Free-flow conversation works with streaming responses
+- ✅ Multi-step tool usage works (maxSteps: 10)
+- ✅ General-purpose use cases validated:
+  - API exploration ("Show me available services")
+  - Data correlation ("Compare data across services X and Y")
+  - Pattern discovery ("Search learned patterns")
+  - Tool call visualization
+- ✅ Unit tests pass (mcp-client, schema-converter, mcp-to-vercel)
+- ✅ Integration tests pass (chat flow)
+- ✅ Documentation complete (README, .env, setup)
+- ✅ No console errors, error handling in place
 
-### Phase 2 Success Criteria
+### Phase 2 Success Criteria (When Implemented)
 
-- ✅ 3 workflows implemented and tested
-- ✅ Pattern suggestions work proactively
+- ✅ LangGraph workflows execute with state persistence
+- ✅ Level 2 autonomy works (approval gates for dangerous operations)
+- ✅ Pattern suggestions work proactively during investigations
 - ✅ Workflow visualization shows agent reasoning
-- ✅ UI polished and user-friendly
+- ✅ IT/DevOps workflows complete end-to-end
 
-### Phase 3 Success Criteria
+### Phase 3 Success Criteria (When Implemented)
 
-- ✅ Multi-agent collaboration works
-- ✅ Slack bot responds to incidents
-- ✅ Analytics dashboard shows trends
+- ✅ Multi-agent collaboration works (investigator + resolver)
+- ✅ Slack/Teams bot responds to incidents
+- ✅ Analytics dashboard shows resolution trends
 - ✅ Users can create custom workflows via UI
+- ✅ Production deployment with authentication
 
 ---
 
 ## Next Steps
 
-1. **Review this plan** with team and stakeholders
-2. **Set up project repository** (Task 1.1)
-3. **Start Phase 1 implementation** following task order
-4. **Daily standups** to track progress
-5. **Weekly demos** to validate UX
+1. **Review hybrid implementation plan**
+   - Understand the research-driven decision (customer-support-agent as template)
+   - Verify Phase 1 (Simplified MVP) aligns with goals
+   - Confirm Phase 2 (LangGraph) will be added only when needed
+
+2. **Set up development environment**
+   - Clone customer-support-agent template (Task 1.1)
+   - Install dependencies
+   - Configure .env.local with API keys and MCP server path
+
+3. **Start Phase 1 implementation** (Week 1)
+   - Follow task order: Day 1 → Day 2 → ... → Days 6-7
+   - Use [ARCHITECTURE.md Section 10](./ARCHITECTURE.md#section-10-mcp-conversion-process) for MCP conversion code
+   - Test general-purpose use cases throughout
+
+4. **Validate MVP before Phase 2**
+   - Ensure free-flow conversation works
+   - Test multi-step tool usage (API exploration, data correlation)
+   - Verify all success criteria met
+
+5. **Only proceed to Phase 2 if needed**
+   - Do you need human approval gates?
+   - Do you need stateful workflow orchestration?
+   - Do you need workflow visualization?
+   - If NO to all → stick with Phase 1 MVP
 
 ---
 
-**Questions or Feedback?** See [DESIGN.md](./DESIGN.md) for architecture details or [ARCHITECTURE.md](./ARCHITECTURE.md) for technical deep-dive.
+**Questions or Feedback?**
+- See [DESIGN.md](./DESIGN.md) for hybrid architecture rationale and decision matrix
+- See [ARCHITECTURE.md](./ARCHITECTURE.md) for MCP conversion process and technical deep-dive
+- See [SESSION_RESUME_GUIDE.md](./SESSION_RESUME_GUIDE.md) for guidance on using GitHub service for research
