@@ -7,7 +7,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import rehypeRaw from "rehype-raw";
-import { Send, Sparkles, Code2, Database, Bot, XCircle } from "lucide-react";
+import { Send, Sparkles, Code2, Database, Bot, XCircle, Trash2 } from "lucide-react";
 import "highlight.js/styles/atom-one-dark.css";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -101,7 +101,7 @@ function ChatArea() {
     loadConfig();
   }, []);
 
-  const { messages, input, handleInputChange, handleSubmit, isLoading, error } =
+  const { messages, input, handleInputChange, handleSubmit, isLoading, error, setMessages } =
     useChat({
       api: "/api/chat",
       streamProtocol: "data",
@@ -161,6 +161,15 @@ function ChatArea() {
 
     textarea.style.height = "auto";
     textarea.style.height = `${Math.min(textarea.scrollHeight, 300)}px`;
+  };
+
+  const handleClearConversation = () => {
+    if (confirm("Are you sure you want to clear this conversation? This will reset the chat history and help prevent rate limits.")) {
+      setMessages([]);
+      setShowHeader(false);
+      setShowAvatar(false);
+      console.log("[ChatArea] Conversation cleared - React state reset");
+    }
   };
 
   return (
@@ -349,22 +358,37 @@ Stack: ${error.stack || "No stack trace available"}`}
             className="resize-none min-h-[44px] bg-background border-0 p-3 rounded-xl shadow-none focus-visible:ring-0"
             rows={1}
           />
-          <div className="flex justify-end items-center p-3">
-            <Button
-              type="submit"
-              disabled={isLoading || input.trim() === ""}
-              className="gap-2"
-              size="sm"
-            >
-              {isLoading ? (
-                <div className="animate-spin h-5 w-5 border-t-2 border-white rounded-full" />
-              ) : (
-                <>
-                  Send Message
-                  <Send className="h-4 w-4" />
-                </>
-              )}
-            </Button>
+          <div className="flex justify-between items-center p-3">
+            {messages.length > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleClearConversation}
+                disabled={isLoading}
+                className="gap-2 text-muted-foreground hover:text-destructive hover:border-destructive"
+              >
+                <Trash2 className="h-4 w-4" />
+                Clear Chat
+              </Button>
+            )}
+            <div className={messages.length === 0 ? "ml-auto" : ""}>
+              <Button
+                type="submit"
+                disabled={isLoading || input.trim() === ""}
+                className="gap-2"
+                size="sm"
+              >
+                {isLoading ? (
+                  <div className="animate-spin h-5 w-5 border-t-2 border-white rounded-full" />
+                ) : (
+                  <>
+                    Send Message
+                    <Send className="h-4 w-4" />
+                  </>
+                )}
+              </Button>
+            </div>
           </div>
         </form>
       </CardFooter>
