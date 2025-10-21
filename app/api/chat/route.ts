@@ -13,6 +13,7 @@ import {
 } from '@/lib/universal-token-optimizer';
 import { getToolSelector } from '@/lib/tool-selector';
 import { getResponseFilter } from '@/lib/response-filter';
+import { getHistoryManager } from '@/lib/history-manager';
 
 /**
  * Resolution Agent Chat API Route
@@ -52,21 +53,6 @@ Use markdown with **bold** for key values. Structure:
  *   modelId?: string
  * }
  */
-// Helper function to prune conversation history to reduce token usage
-function pruneConversation(messages: any[], maxMessages: number = 10): any[] {
-  if (messages.length <= maxMessages) {
-    return messages;
-  }
-
-  // Keep the first message (user's initial question) and the most recent messages
-  const firstMessage = messages[0];
-  const recentMessages = messages.slice(-maxMessages + 1);
-
-  console.log(`[Chat API] Pruned conversation from ${messages.length} to ${recentMessages.length + 1} messages`);
-
-  return [firstMessage, ...recentMessages];
-}
-
 export async function POST(req: Request) {
   try {
     const body = await req.json();
@@ -89,8 +75,21 @@ export async function POST(req: Request) {
       );
     }
 
-    // Prune conversation to reduce token usage
-    messages = pruneConversation(messages, 8);
+    // Token-based history management (Task 1.14)
+    const historyManager = await getHistoryManager();
+    const { messages: truncatedMessages, stats } = historyManager.truncateHistory(messages);
+    messages = truncatedMessages;
+
+    if (stats.savingsPercent > 0) {
+      console.log('[History Manager] Truncated conversation:', {
+        originalMessages: stats.originalMessages,
+        keptMessages: stats.keptMessages,
+        estimatedOriginalTokens: stats.estimatedOriginalTokens,
+        estimatedKeptTokens: stats.estimatedKeptTokens,
+        savingsPercent: `${stats.savingsPercent}%`,
+        toolResultsPruned: stats.toolResultsPruned,
+      });
+    }
 
     // Check response cache first (avoid duplicate API calls)
     const cachedResponse = responseCache.get({
