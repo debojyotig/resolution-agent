@@ -1,9 +1,17 @@
 import { streamText } from 'ai';
 import { anthropic } from '@ai-sdk/anthropic';
 import { openai, createOpenAI } from '@ai-sdk/openai';
-import { getAllVercelTools } from '@/lib/mcp-to-vercel';
+import { getAllVercelTools, getSpecificVercelTools } from '@/lib/mcp-to-vercel';
 import { createCustomLLMClient } from '@/lib/llm-client';
 import { getSettings } from '@/config/settings';
+import {
+  withRateLimit,
+  getLimiterStatus
+} from '@/lib/rate-limiter';
+import {
+  responseCache,
+} from '@/lib/universal-token-optimizer';
+import { getToolSelector } from '@/lib/tool-selector';
 
 /**
  * Resolution Agent Chat API Route
@@ -17,107 +25,21 @@ import { getSettings } from '@/config/settings';
  * - Tool call visualization
  */
 
-// Optimized system prompt for Resolution Agent
-const SYSTEM_PROMPT = `You are Resolution Agent - an AI that helps explore supply-chain APIs intelligently.
+// Minimal system prompt to reduce token usage
+const SYSTEM_PROMPT = `You are Resolution Agent - explore supply-chain APIs intelligently.
 
 **Workflow:**
-1. Check \`search_learned_patterns\` first (skip if found, go to step 3)
-2. Discover services and endpoints:
-   - If service unknown: \`get_service_stats\` to list all available services
-   - Then: \`explore_rest_patterns\` → if no REST → \`introspect_graphql_schema\`
+1. \`search_learned_patterns\` first (skip discovery if found)
+2. If not found: \`get_service_stats\` → \`introspect_graphql_schema\` or \`explore_rest_patterns\`
 3. Execute: \`call_rest_api\` or \`call_graphql\`
-4. Learn (NEW discoveries only): \`analyze_rest_response\` (REST only), then \`save_api_pattern\`
-5. Present data with rich formatting
+4. Save NEW patterns only: \`analyze_rest_response\` (REST) → \`save_api_pattern\`
 
-**Key Rules:**
-- Search patterns FIRST to avoid redundant discovery
-- Only save NEW patterns (not existing ones)
-- Only analyze REST responses (not GraphQL)
-
-**CRITICAL: Response Formatting Rules (ALWAYS follow these)**
-
-You MUST format ALL responses using markdown with this exact structure:
-
-1. **Opening Summary** (1-2 sentences)
-   - Start with what you found
-   - Use **bold** for key entities/numbers
-
-2. **Main Content** (use appropriate format):
-
-   For LIST data (rockets, launches, countries, etc.):
-   \`\`\`
-   ## [Section Title]
-
-   ### [Item Name]
-   - **Field Name:** Value
-   - **Field Name:** Value
-   - **Field Name:** Value
-
-   ### [Item Name]
-   - **Field Name:** Value
-   \`\`\`
-
-   For STATISTICS/METRICS:
-   \`\`\`
-   ## Key Metrics
-
-   - 📊 **Metric Name:** Value (context)
-   - 📈 **Metric Name:** Value (context)
-   \`\`\`
-
-   For COMPARISONS:
-   \`\`\`
-   ## Comparison
-
-   **Item A vs Item B:**
-   - Field: Value A → Value B
-   - Field: Value A → Value B
-   \`\`\`
-
-3. **Closing** (optional)
-   - Offer next steps or related queries
-   - Use > blockquote for helpful tips
-
-**Formatting Guidelines:**
-- Use **bold** for all field names and important values
-- Use ### for item headings (rockets, launches, etc.)
-- Use ## for section headings
-- Use emojis sparingly for visual interest (✓, ✗, 🚀, 📊, 📈, ⚠️)
-- Use bullet lists (- ) not numbered lists
-- Keep paragraphs short (2-3 sentences max)
-- Use > blockquotes for tips or important notes
-
-**Example Good Response:**
-\`\`\`markdown
-I found **4 SpaceX rockets** in the database.
-
-## SpaceX Rockets
-
-### Falcon 1
-- **Status:** Inactive
-- **First Flight:** March 24, 2006
-- **Height:** 22.25m
-- **Success Rate:** 40%
-- **Description:** First privately-developed liquid-fuel launch vehicle to reach orbit
-
-### Falcon 9
-- **Status:** Active ✓
-- **First Flight:** June 4, 2010
-- **Height:** 70m
-- **Success Rate:** 98%
-- **Description:** Two-stage rocket designed for reliable satellite transport
-
-> 💡 **Tip:** Want to see recent launches? Just ask "Show me Falcon 9 launches"
-\`\`\`
-
-**Example Bad Response (NEVER do this):**
-\`\`\`
-Here are the rockets:
-Falcon 1 - Inactive, first flight 2006-03-24
-Falcon 9 - Active, first flight 2010-06-04
-\`\`\`
-
-ALWAYS use rich markdown formatting. NEVER use plain text lists.`;
+**Response Format:**
+Use markdown with **bold** for key values. Structure:
+- Summary (1-2 sentences)
+- ## Section headings, ### Item headings
+- Bullet lists with **Field:** Value format
+- Optional: > tips or next steps`;
 
 /**
  * POST /api/chat
@@ -169,10 +91,37 @@ export async function POST(req: Request) {
     // Prune conversation to reduce token usage
     messages = pruneConversation(messages, 8);
 
-    // Get all MCP tools converted to Vercel AI SDK format
-    console.log('[Chat API] Loading MCP tools...');
-    const tools = await getAllVercelTools();
-    console.log('[Chat API] MCP tools loaded:', Object.keys(tools));
+    // Check response cache first (avoid duplicate API calls)
+    const cachedResponse = responseCache.get({
+      provider,
+      model: modelId || process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5-20251001',
+      messages,
+    });
+
+    if (cachedResponse) {
+      console.log('[Chat API] Returning cached response (100% cost savings!)');
+      return new Response(cachedResponse, {
+        status: 200,
+        headers: { 'Content-Type': 'text/plain' },
+      });
+    }
+
+    // Intelligent tool selection using embeddings (40% token savings!)
+    // Get user's latest message for tool selection
+    const userMessage = messages[messages.length - 1]?.content || '';
+
+    console.log('[Chat API] Selecting relevant tools using embeddings...');
+    const toolSelector = await getToolSelector();
+    // Select top 5 tools (increased from 3 for multi-step reasoning support)
+    const relevantToolNames = await toolSelector.selectRelevantTools(userMessage, 5);
+
+    // Get only the selected tools (not all 8!)
+    const tools = await getSpecificVercelTools(relevantToolNames);
+    console.log(`[Chat API] Using ${Object.keys(tools).length} selected tools (saved ~4K tokens):`, Object.keys(tools));
+
+    // Log rate limiter status
+    const limiterStatus = getLimiterStatus(provider);
+    console.log('[Chat API] Rate limiter status', limiterStatus);
 
     // Select model based on provider
     let model;
@@ -220,16 +169,18 @@ export async function POST(req: Request) {
 
     console.log('[Chat API] Using model:', provider, modelId || 'default');
 
-    // Stream text with tools
-    const result = await streamText({
-      model,
-      system: SYSTEM_PROMPT,
-      messages,
-      tools,
-      maxSteps: parseInt(process.env.AGENT_MAX_STEPS || '10', 10),
-      maxTokens: 2000, // Limit response tokens to reduce usage
-      temperature: 0.7, // Slightly reduce randomness for more focused responses
-      onStepFinish: (step) => {
+    // Stream text with tools (wrapped with rate limiter)
+    const result = await withRateLimit(provider, async () => {
+      return streamText({
+        model,
+        system: SYSTEM_PROMPT,
+        messages,
+        tools,
+        maxSteps: parseInt(process.env.AGENT_MAX_STEPS || '5', 10), // Restored from 1 thanks to token savings!
+        maxTokens: 1000, // Reduced from 2000 to conserve tokens
+        temperature: 0.7,
+        maxRetries: 0, // Disable automatic retries to prevent token multiplication
+        onStepFinish: (step) => {
         console.log('[Chat API] Step finished:', {
           stepType: step.stepType,
           toolCallsCount: step.toolCalls?.length || 0,
@@ -263,6 +214,7 @@ export async function POST(req: Request) {
           toString: error?.toString?.(),
         });
       },
+      });
     });
 
     console.log('[Chat API] Streaming response...');

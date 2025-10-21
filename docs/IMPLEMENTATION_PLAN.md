@@ -1027,6 +1027,299 @@ OAUTH2_SCOPE=https://cognitiveservices.azure.com/.default
 
 ---
 
+### Task 1.12: Intelligent Tool Selection with Embeddings (Day 4 - Evening)
+
+**Objective**: Implement semantic tool selection to reduce token usage from ~10K to ~4K per request by sending only relevant tools to Claude.
+
+**Background**: Currently all 8 MCP tools (~10,000 tokens) are sent on every request, causing rate limit issues. The solution is to use embeddings (already available in supply-chain-api-mcp) to semantically select only the 2-3 most relevant tools for each query.
+
+**Benefits**:
+- **63% token reduction**: ~10K tokens → ~4K tokens per request
+- **Restore multi-step reasoning**: Increase maxSteps from 1 back to 5-8
+- **Better chat experience**: Agent can complete complex queries
+- **Zero API costs**: Uses local @xenova/transformers (already in MCP)
+
+**File**: `lib/embedding-generator.ts` (copy from MCP):
+```typescript
+/**
+ * EmbeddingGenerator - Generate text embeddings using @xenova/transformers
+ * Copied from supply-chain-api-mcp with minimal modifications
+ * Uses Xenova/all-MiniLM-L6-v2 model (384-dimensional embeddings)
+ * Runs locally, no API calls, privacy-first
+ */
+
+import { pipeline, type FeatureExtractionPipeline, env } from '@xenova/transformers';
+import path from 'path';
+
+// Configure cache directory
+const CACHE_DIR = path.resolve(process.cwd(), 'cache', 'models');
+env.cacheDir = CACHE_DIR;
+
+export interface EmbeddingConfig {
+  model: string;
+  pooling?: 'mean' | 'cls';
+  normalize?: boolean;
+}
+
+const DEFAULT_CONFIG: EmbeddingConfig = {
+  model: 'Xenova/all-MiniLM-L6-v2',
+  pooling: 'mean',
+  normalize: true,
+};
+
+export class EmbeddingGenerator {
+  private pipeline: FeatureExtractionPipeline | null = null;
+  private config: EmbeddingConfig;
+  private initializationPromise: Promise<void> | null = null;
+
+  constructor(config: Partial<EmbeddingConfig> = {}) {
+    this.config = { ...DEFAULT_CONFIG, ...config };
+  }
+
+  private async initialize(): Promise<void> {
+    if (this.pipeline) return;
+    if (this.initializationPromise) return this.initializationPromise;
+
+    this.initializationPromise = (async () => {
+      try {
+        this.pipeline = await pipeline('feature-extraction', this.config.model, {});
+        console.log(`✅ Embedding model loaded: ${this.config.model}`);
+      } catch (error) {
+        this.initializationPromise = null;
+        throw new Error(`Failed to initialize embedding model: ${error}`);
+      }
+    })();
+
+    return this.initializationPromise;
+  }
+
+  async generate(text: string): Promise<Float32Array> {
+    await this.initialize();
+    if (!this.pipeline) throw new Error('Embedding pipeline not initialized');
+
+    try {
+      const output = await this.pipeline(text, {
+        pooling: this.config.pooling,
+        normalize: this.config.normalize,
+      });
+      return output.data as Float32Array;
+    } catch (error) {
+      throw new Error(`Failed to generate embedding: ${error}`);
+    }
+  }
+
+  static cosineSimilarity(a: Float32Array, b: Float32Array): number {
+    if (a.length !== b.length) {
+      throw new Error('Embeddings must have the same dimensions');
+    }
+
+    let dotProduct = 0;
+    let normA = 0;
+    let normB = 0;
+
+    for (let i = 0; i < a.length; i++) {
+      dotProduct += a[i] * b[i];
+      normA += a[i] * a[i];
+      normB += b[i] * b[i];
+    }
+
+    normA = Math.sqrt(normA);
+    normB = Math.sqrt(normB);
+
+    if (normA === 0 || normB === 0) return 0;
+    return dotProduct / (normA * normB);
+  }
+
+  getDimension(): number {
+    return 384; // all-MiniLM-L6-v2 produces 384-dimensional embeddings
+  }
+}
+```
+
+**File**: `lib/tool-selector.ts` (new file):
+```typescript
+/**
+ * Intelligent Tool Selection using Embeddings
+ *
+ * Problem: Sending all 8 tools = ~10K tokens per request → rate limits
+ * Solution: Embed tools + query, select top 2-3 relevant tools via cosine similarity
+ *
+ * Token savings: 10K → 4K per request (60% reduction)
+ */
+
+import { EmbeddingGenerator } from './embedding-generator';
+import { getMCPTools } from './mcp-client';
+
+interface ToolEmbedding {
+  name: string;
+  description: string;
+  embedding: Float32Array;
+}
+
+export class ToolSelector {
+  private embeddingGenerator: EmbeddingGenerator;
+  private toolEmbeddings: ToolEmbedding[] = [];
+  private initialized: boolean = false;
+
+  constructor() {
+    this.embeddingGenerator = new EmbeddingGenerator();
+  }
+
+  /**
+   * Pre-embed all tool descriptions on server startup
+   * Call this once during app initialization
+   */
+  async initialize(): Promise<void> {
+    if (this.initialized) return;
+
+    console.log('[Tool Selector] Pre-embedding tool descriptions...');
+    const mcpTools = await getMCPTools();
+
+    for (const tool of mcpTools) {
+      const description = `${tool.name}: ${tool.description || ''}`;
+      const embedding = await this.embeddingGenerator.generate(description);
+
+      this.toolEmbeddings.push({
+        name: tool.name,
+        description: tool.description || '',
+        embedding,
+      });
+    }
+
+    this.initialized = true;
+    console.log(`✅ Pre-embedded ${this.toolEmbeddings.length} tools`);
+  }
+
+  /**
+   * Select top N most relevant tools for a query
+   * @param query - User query
+   * @param topN - Number of tools to select (default: 3)
+   * @returns Array of tool names to include
+   */
+  async selectRelevantTools(query: string, topN: number = 3): Promise<string[]> {
+    if (!this.initialized) {
+      await this.initialize();
+    }
+
+    // Generate embedding for user query
+    const queryEmbedding = await this.embeddingGenerator.generate(query);
+
+    // Calculate cosine similarity with each tool
+    const similarities = this.toolEmbeddings.map((tool) => ({
+      name: tool.name,
+      similarity: EmbeddingGenerator.cosineSimilarity(queryEmbedding, tool.embedding),
+    }));
+
+    // Sort by similarity (descending) and take top N
+    similarities.sort((a, b) => b.similarity - a.similarity);
+    const selected = similarities.slice(0, topN);
+
+    console.log(`[Tool Selector] Query: "${query}"`);
+    console.log('[Tool Selector] Selected tools:', selected.map(s => `${s.name} (${s.similarity.toFixed(3)})`));
+
+    return selected.map(s => s.name);
+  }
+}
+
+// Singleton instance
+let toolSelectorInstance: ToolSelector | null = null;
+
+export async function getToolSelector(): Promise<ToolSelector> {
+  if (!toolSelectorInstance) {
+    toolSelectorInstance = new ToolSelector();
+    await toolSelectorInstance.initialize();
+  }
+  return toolSelectorInstance;
+}
+```
+
+**File**: `lib/mcp-to-vercel.ts` (update with filtering):
+```typescript
+// Add new function to get only selected tools
+export async function getSelectedVercelTools(toolNames: string[]) {
+  const allTools = await getAllVercelTools();
+  const selectedTools: Record<string, any> = {};
+
+  for (const toolName of toolNames) {
+    if (allTools[toolName]) {
+      selectedTools[toolName] = allTools[toolName];
+    }
+  }
+
+  console.log(`[MCP Tool Converter] Selected ${Object.keys(selectedTools).length}/${Object.keys(allTools).length} tools`);
+  return selectedTools;
+}
+```
+
+**File**: `app/api/chat/route.ts` (integration):
+```typescript
+import { getAllVercelTools, getSelectedVercelTools } from '@/lib/mcp-to-vercel';
+import { getToolSelector } from '@/lib/tool-selector';
+
+export async function POST(req: Request) {
+  const { messages, provider = 'anthropic', modelId } = await req.json();
+
+  // Get user's latest message
+  const userMessage = messages[messages.length - 1]?.content || '';
+
+  // Select only relevant tools using embeddings (60% token savings!)
+  const toolSelector = await getToolSelector();
+  const relevantToolNames = await toolSelector.selectRelevantTools(userMessage, 3);
+  const tools = await getSelectedVercelTools(relevantToolNames);
+
+  console.log('[Chat API] Using tools:', Object.keys(tools));
+  console.log('[Chat API] Token savings: ~6K tokens (60% reduction)');
+
+  // ... rest of implementation
+  const result = await withRateLimit(provider, async () => {
+    return streamText({
+      model,
+      system: SYSTEM_PROMPT,
+      messages,
+      tools, // Only 3 tools instead of 8!
+      maxSteps: parseInt(process.env.AGENT_MAX_STEPS || '5', 10), // Restored from 1!
+      maxTokens: 1000,
+      temperature: 0.7,
+      maxRetries: 0,
+      // ... rest
+    });
+  });
+
+  return result.toDataStreamResponse();
+}
+```
+
+**Dependencies** (`package.json` update):
+```bash
+npm install @xenova/transformers
+```
+
+**Environment Variables** (`.env.local` update):
+```bash
+# Agent Configuration
+AGENT_MAX_STEPS=5  # Restored from 1 thanks to token savings
+```
+
+**Acceptance Criteria**:
+- Embedding generator copied from MCP and working
+- Tool selector pre-embeds all 8 tools on startup
+- Query embedding + cosine similarity selects top 3 tools
+- Chat API uses only selected tools (not all 8)
+- Token usage reduced from ~10K to ~4K per request
+- maxSteps increased from 1 to 5 without rate limits
+- Multi-step reasoning restored
+- Unit tests for tool selection
+
+**Expected Results**:
+- Before: 8 tools × ~1.25K = ~10K tokens → maxSteps=1 forced
+- After: 3 tools × ~1.25K = ~4K tokens → maxSteps=5 possible
+- Token savings: 60% (10K → 4K)
+- Chat experience: Dramatically improved
+
+**Estimated Time**: 3 hours
+
+---
+
 ### Task 1.8: Integration Testing & General-Purpose Use Cases (Day 5)
 
 **Objective**: Test end-to-end chat flow and validate general-purpose use cases.

@@ -64,7 +64,8 @@ LLM_PROVIDER=anthropic  # or "openai"
 
 # Anthropic API Key (get from https://console.anthropic.com/)
 ANTHROPIC_API_KEY=your-key-here
-ANTHROPIC_MODEL=claude-3-5-sonnet-20241022
+# Available: claude-haiku-4-5-20251001 (recommended), claude-sonnet-4-5-20250929
+ANTHROPIC_MODEL=claude-haiku-4-5-20251001
 
 # MCP Server Path (path to supply-chain-api-mcp)
 MCP_SERVER_PATH=../supply-chain-api-mcp/dist/index.js
