@@ -64,11 +64,17 @@ export function jsonSchemaToZod(jsonSchema: any): z.ZodObject<any> {
 
       case 'object':
         // Recursively handle nested objects
-        zodType = prop.properties
-          ? jsonSchemaToZod(prop)
-          : prop.additionalProperties
-          ? z.record(z.any())
-          : z.object({});
+        if (prop.properties) {
+          zodType = jsonSchemaToZod(prop);
+        } else if (prop.additionalProperties) {
+          // Handle additionalProperties with proper type
+          const additionalPropsType = typeof prop.additionalProperties === 'object' && prop.additionalProperties.type
+            ? convertSingleType(prop.additionalProperties)
+            : z.string(); // Default to string for OpenAI compatibility
+          zodType = z.record(z.string(), additionalPropsType);
+        } else {
+          zodType = z.object({});
+        }
         break;
 
       case 'array':
@@ -101,7 +107,9 @@ export function jsonSchemaToZod(jsonSchema: any): z.ZodObject<any> {
     shape[key] = zodType;
   }
 
-  return z.object(shape).strict();
+  // Don't use .strict() - it causes issues with OpenAI's required array validation
+  // OpenAI requires that 'required' array includes ONLY required fields, not all fields
+  return z.object(shape);
 }
 
 /**
@@ -136,7 +144,16 @@ function convertSingleType(schema: any): z.ZodTypeAny {
       return z.boolean();
 
     case 'object':
-      return schema.properties ? jsonSchemaToZod(schema) : z.record(z.any());
+      if (schema.properties) {
+        return jsonSchemaToZod(schema);
+      } else if (schema.additionalProperties) {
+        const additionalPropsType = typeof schema.additionalProperties === 'object' && schema.additionalProperties.type
+          ? convertSingleType(schema.additionalProperties)
+          : z.string(); // Default to string for OpenAI compatibility
+        return z.record(z.string(), additionalPropsType);
+      } else {
+        return z.record(z.string(), z.string()); // Default record type
+      }
 
     case 'array':
       const itemType = schema.items ? convertSingleType(schema.items) : z.any();

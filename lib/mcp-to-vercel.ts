@@ -1,21 +1,57 @@
 import { tool } from 'ai';
 import { getMCPClient, getMCPTools } from './mcp-client';
 import { jsonSchemaToZod } from './schema-converter';
-import type { CoreTool } from 'ai';
+
+/**
+ * Fix JSON Schema for OpenAI API compatibility
+ *
+ * OpenAI requires that all objects with additionalProperties must have a 'type' field.
+ * This function recursively adds the 'type' field to any additionalProperties objects.
+ */
+function fixJsonSchemaForOpenAI(schema: any): any {
+  if (!schema || typeof schema !== 'object') {
+    return schema;
+  }
+
+  const fixed = { ...schema };
+
+  // Fix additionalProperties if it exists and doesn't have a type
+  if (fixed.additionalProperties && typeof fixed.additionalProperties === 'object') {
+    if (!fixed.additionalProperties.type) {
+      fixed.additionalProperties = { type: 'string', ...fixed.additionalProperties };
+    }
+  }
+
+  // Recursively fix nested properties
+  if (fixed.properties && typeof fixed.properties === 'object') {
+    fixed.properties = Object.entries(fixed.properties).reduce((acc, [key, value]) => {
+      acc[key] = fixJsonSchemaForOpenAI(value);
+      return acc;
+    }, {} as any);
+  }
+
+  // Recursively fix array items
+  if (fixed.items) {
+    fixed.items = fixJsonSchemaForOpenAI(fixed.items);
+  }
+
+  return fixed;
+}
 
 /**
  * Convert a single MCP tool to Vercel AI SDK tool format
  *
  * This function:
  * 1. Finds the MCP tool by name
- * 2. Converts its JSON Schema to Zod schema
- * 3. Wraps it as a Vercel AI SDK tool
- * 4. Executes via MCP client when called
+ * 2. Fixes the JSON Schema for OpenAI API compatibility
+ * 3. Converts JSON Schema to Zod schema
+ * 4. Wraps it as a Vercel AI SDK tool
+ * 5. Executes via MCP client when called
  *
  * @param mcpToolName - Name of the MCP tool to convert
  * @returns Vercel AI SDK tool
  */
-export async function convertMCPToolToVercelTool(mcpToolName: string): Promise<CoreTool> {
+export async function convertMCPToolToVercelTool(mcpToolName: string) {
   const tools = await getMCPTools();
   const mcpTool = tools.find((t) => t.name === mcpToolName);
 
@@ -23,9 +59,18 @@ export async function convertMCPToolToVercelTool(mcpToolName: string): Promise<C
     throw new Error(`MCP tool "${mcpToolName}" not found`);
   }
 
+  // Log original schema for debugging
+  console.log(`[MCP Tool Converter] Original schema for ${mcpToolName}:`, JSON.stringify(mcpTool.inputSchema, null, 2));
+
+  // Fix the JSON Schema for OpenAI API compatibility, then convert to Zod
+  const fixedSchema = fixJsonSchemaForOpenAI(mcpTool.inputSchema);
+  console.log(`[MCP Tool Converter] Fixed schema for ${mcpToolName}:`, JSON.stringify(fixedSchema, null, 2));
+
+  const zodSchema = jsonSchemaToZod(fixedSchema);
+
   return tool({
     description: mcpTool.description || `Execute ${mcpToolName}`,
-    parameters: jsonSchemaToZod(mcpTool.inputSchema),
+    parameters: zodSchema,
     execute: async (params) => {
       console.log(`[MCP Tool] Executing: ${mcpToolName}`, {
         params: JSON.stringify(params, null, 2),
@@ -80,11 +125,11 @@ export async function convertMCPToolToVercelTool(mcpToolName: string): Promise<C
  *
  * @returns Record of tool names to Vercel AI SDK tools
  */
-export async function getAllVercelTools(): Promise<Record<string, CoreTool>> {
+export async function getAllVercelTools() {
   console.log('[MCP Tool Converter] Discovering and converting all MCP tools...');
 
   const mcpTools = await getMCPTools();
-  const vercelTools: Record<string, CoreTool> = {};
+  const vercelTools: Record<string, any> = {};
 
   for (const mcpTool of mcpTools) {
     try {
@@ -109,10 +154,10 @@ export async function getAllVercelTools(): Promise<Record<string, CoreTool>> {
  * @param toolNames - Array of tool names to convert
  * @returns Record of tool names to Vercel AI SDK tools
  */
-export async function getSpecificVercelTools(toolNames: string[]): Promise<Record<string, CoreTool>> {
+export async function getSpecificVercelTools(toolNames: string[]) {
   console.log('[MCP Tool Converter] Converting specific tools:', toolNames);
 
-  const vercelTools: Record<string, CoreTool> = {};
+  const vercelTools: Record<string, any> = {};
 
   for (const toolName of toolNames) {
     try {

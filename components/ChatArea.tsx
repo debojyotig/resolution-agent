@@ -7,16 +7,10 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import rehypeRaw from "rehype-raw";
-import { Send, ChevronDown, Sparkles, Code2, Database, Bot } from "lucide-react";
+import { Send, Sparkles, Code2, Database, Bot, XCircle } from "lucide-react";
 import "highlight.js/styles/atom-one-dark.css";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { ToolCallCard } from "./ToolCallCard";
 import { CodeBlock } from "./CodeBlock";
 import { TypingIndicator } from "./TypingIndicator";
@@ -29,16 +23,12 @@ type Model = {
 };
 
 interface ConversationHeaderProps {
-  selectedModel: Model;
-  setSelectedModel: (model: Model) => void;
-  models: Model[];
+  selectedModel: Model | null;
   showAvatar: boolean;
 }
 
 const ConversationHeader: React.FC<ConversationHeaderProps> = ({
   selectedModel,
-  setSelectedModel,
-  models,
   showAvatar,
 }) => (
   <div className="p-0 flex flex-col sm:flex-row items-start sm:items-center justify-between pb-2 animate-fade-in">
@@ -57,30 +47,13 @@ const ConversationHeader: React.FC<ConversationHeaderProps> = ({
         </>
       )}
     </div>
-    <div className="flex space-x-2 w-full sm:w-auto">
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="outline"
-            size="sm"
-            className="flex-grow text-muted-foreground sm:flex-grow-0"
-          >
-            {selectedModel.name}
-            <ChevronDown className="ml-2 h-4 w-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent>
-          {models.map((model) => (
-            <DropdownMenuItem
-              key={model.id}
-              onSelect={() => setSelectedModel(model)}
-            >
-              {model.name}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+    {selectedModel && (
+      <div className="flex space-x-2 w-full sm:w-auto">
+        <div className="px-3 py-1.5 text-xs bg-muted rounded-md text-muted-foreground">
+          {selectedModel.name}
+        </div>
+      </div>
+    )}
   </div>
 );
 
@@ -88,37 +61,53 @@ function ChatArea() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const [showHeader, setShowHeader] = useState(false);
   const [showAvatar, setShowAvatar] = useState(false);
-  const [selectedModel, setSelectedModel] = useState<Model>({
-    id: "claude-3-5-sonnet-20241022",
-    name: "Claude 3.5 Sonnet",
-    provider: "anthropic",
-  });
+  const [selectedModel, setSelectedModel] = useState<Model | null>(null);
+  const [isLoadingConfig, setIsLoadingConfig] = useState(true);
 
-  const models: Model[] = [
-    {
-      id: "claude-3-5-sonnet-20241022",
-      name: "Claude 3.5 Sonnet",
-      provider: "anthropic",
-    },
-    {
-      id: "claude-3-haiku-20240307",
-      name: "Claude 3 Haiku",
-      provider: "anthropic",
-    },
-    {
-      id: "gpt-4-turbo",
-      name: "GPT-4 Turbo",
-      provider: "openai",
-    },
-  ];
+  // Load model configuration from API on mount
+  useEffect(() => {
+    const loadConfig = async () => {
+      try {
+        const response = await fetch('/api/config');
+        const config = await response.json();
+
+        // Determine provider - if using OpenRouter, provider is always "openai"
+        const provider = config.llmProvider === 'openai' ? 'openai' : config.llmProvider;
+        const modelId = provider === 'openai' ? config.openaiModel : config.anthropicModel;
+
+        // Extract display name from model ID
+        const modelName = modelId.includes('/')
+          ? modelId.split('/')[1].replace(/-/g, ' ').replace(/\b\w/g, (l: string) => l.toUpperCase())
+          : modelId.replace(/-/g, ' ').replace(/\b\w/g, (l: string) => l.toUpperCase());
+
+        setSelectedModel({
+          id: modelId,
+          name: modelName,
+          provider: provider as "anthropic" | "openai",
+        });
+      } catch (error) {
+        console.error('[ChatArea] Failed to load config:', error);
+        // Fallback to default
+        setSelectedModel({
+          id: "gpt-4-turbo",
+          name: "GPT-4 Turbo",
+          provider: "openai",
+        });
+      } finally {
+        setIsLoadingConfig(false);
+      }
+    };
+
+    loadConfig();
+  }, []);
 
   const { messages, input, handleInputChange, handleSubmit, isLoading, error } =
     useChat({
       api: "/api/chat",
       streamProtocol: "data",
       body: {
-        provider: selectedModel.provider,
-        modelId: selectedModel.id,
+        provider: selectedModel?.provider || "openai",
+        modelId: selectedModel?.id || "gpt-4-turbo",
       },
       onResponse: (response) => {
         console.log("[ChatArea] Response received:", {
@@ -180,8 +169,6 @@ function ChatArea() {
         {showHeader && (
           <ConversationHeader
             selectedModel={selectedModel}
-            setSelectedModel={setSelectedModel}
-            models={models}
             showAvatar={showAvatar}
           />
         )}
@@ -240,30 +227,65 @@ function ChatArea() {
                       </Avatar>
                     )}
                     <div
-                      className={`p-3 rounded-md text-sm max-w-[65%] ${
+                      className={`p-4 rounded-lg text-sm max-w-[65%] ${
                         message.role === "user"
-                          ? "bg-primary text-primary-foreground"
-                          : "bg-muted border"
+                          ? "bg-primary text-primary-foreground shadow-sm"
+                          : "bg-gradient-to-br from-slate-50 to-blue-50/50 dark:from-slate-900 dark:to-blue-950/20 border border-slate-200 dark:border-slate-800 shadow-sm"
                       }`}
                     >
                       {message.role === "assistant" ? (
-                        <ReactMarkdown
-                          rehypePlugins={[rehypeRaw, rehypeHighlight]}
-                          components={{
-                            code: ({ node, className, children, ...props }: any) => {
-                              const match = /language-(\w+)/.exec(className || "");
-                              const code = String(children).replace(/\n$/, "");
-                              const inline = !className;
-                              return !inline && match ? (
-                                <CodeBlock code={code} language={match[1]} />
-                              ) : (
-                                <CodeBlock code={code} inline={true} />
-                              );
-                            },
-                          }}
-                        >
-                          {message.content}
-                        </ReactMarkdown>
+                        <div className="prose prose-sm dark:prose-invert max-w-none prose-headings:font-bold prose-h1:text-xl prose-h2:text-lg prose-h3:text-base prose-p:leading-relaxed prose-a:text-blue-600 dark:prose-a:text-blue-400 prose-a:no-underline hover:prose-a:underline prose-strong:text-slate-900 dark:prose-strong:text-slate-100 prose-strong:font-semibold prose-code:text-pink-600 dark:prose-code:text-pink-400 prose-code:bg-pink-50 dark:prose-code:bg-pink-950/30 prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:font-mono prose-code:text-xs prose-pre:bg-slate-900 dark:prose-pre:bg-slate-950 prose-pre:shadow-lg prose-ul:list-disc prose-ol:list-decimal prose-li:marker:text-blue-500 dark:prose-li:marker:text-blue-400">
+                          <ReactMarkdown
+                            rehypePlugins={[rehypeRaw, rehypeHighlight]}
+                            components={{
+                              code: ({ node, className, children, ...props }: any) => {
+                                const match = /language-(\w+)/.exec(className || "");
+                                const code = String(children).replace(/\n$/, "");
+                                const inline = !className;
+                                return !inline && match ? (
+                                  <CodeBlock code={code} language={match[1]} />
+                                ) : (
+                                  <CodeBlock code={code} inline={true} />
+                                );
+                              },
+                              h1: ({ node, ...props }) => (
+                                <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 mb-3 pb-2 border-b border-slate-200 dark:border-slate-700" {...props} />
+                              ),
+                              h2: ({ node, ...props }) => (
+                                <h2 className="text-lg font-bold text-slate-800 dark:text-slate-200 mb-2 mt-4" {...props} />
+                              ),
+                              h3: ({ node, ...props }) => (
+                                <h3 className="text-base font-semibold text-slate-700 dark:text-slate-300 mb-2 mt-3" {...props} />
+                              ),
+                              p: ({ node, ...props }) => (
+                                <p className="mb-3 leading-relaxed text-slate-700 dark:text-slate-300" {...props} />
+                              ),
+                              ul: ({ node, ...props }) => (
+                                <ul className="space-y-1.5 mb-3 ml-4" {...props} />
+                              ),
+                              ol: ({ node, ...props }) => (
+                                <ol className="space-y-1.5 mb-3 ml-4" {...props} />
+                              ),
+                              li: ({ node, ...props }) => (
+                                <li className="text-slate-700 dark:text-slate-300 leading-relaxed" {...props} />
+                              ),
+                              strong: ({ node, ...props }) => (
+                                <strong className="font-semibold text-slate-900 dark:text-slate-100" {...props} />
+                              ),
+                              em: ({ node, ...props }) => (
+                                <em className="italic text-slate-600 dark:text-slate-400" {...props} />
+                              ),
+                              a: ({ node, ...props }) => (
+                                <a className="text-blue-600 dark:text-blue-400 hover:underline font-medium" {...props} />
+                              ),
+                              blockquote: ({ node, ...props }) => (
+                                <blockquote className="border-l-4 border-blue-500 pl-4 py-2 my-3 bg-blue-50/50 dark:bg-blue-950/20 italic text-slate-600 dark:text-slate-400" {...props} />
+                              ),
+                            }}
+                          >
+                            {message.content}
+                          </ReactMarkdown>
+                        </div>
                       ) : (
                         <div className="whitespace-pre-wrap">{message.content}</div>
                       )}
@@ -281,8 +303,30 @@ function ChatArea() {
               ))}
               {isLoading && <TypingIndicator />}
               {error && (
-                <div className="bg-destructive/10 border border-destructive text-destructive p-3 rounded-md text-sm">
-                  Error: {error.message}
+                <div className="bg-destructive/10 border border-destructive text-destructive p-4 rounded-lg text-sm space-y-2">
+                  <div className="flex items-center gap-2 font-semibold">
+                    <XCircle className="w-4 h-4" />
+                    <span>Error Occurred</span>
+                  </div>
+                  <div className="text-sm">
+                    <strong>Message:</strong> {error.message || "Unknown error"}
+                  </div>
+                  {(error as any).cause && (
+                    <div className="text-sm">
+                      <strong>Cause:</strong> {String((error as any).cause)}
+                    </div>
+                  )}
+                  <details className="text-xs mt-2">
+                    <summary className="cursor-pointer hover:underline">Technical Details</summary>
+                    <pre className="mt-2 p-2 bg-destructive/5 rounded overflow-x-auto">
+{`Error Type: ${error.name || "Error"}
+Message: ${error.message || "Unknown"}
+Stack: ${error.stack || "No stack trace available"}`}
+                    </pre>
+                  </details>
+                  <p className="text-xs text-muted-foreground mt-2">
+                    💡 Tip: Check the browser console (F12) for more details
+                  </p>
                 </div>
               )}
               <div ref={messagesEndRef} style={{ height: "1px" }} />
