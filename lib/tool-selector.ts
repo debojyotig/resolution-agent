@@ -1,17 +1,15 @@
 /**
  * Intelligent Tool Selection using Embeddings
  *
- * Problem: Sending all 8 tools = ~10K tokens per request → rate limits
- * Solution: Embed tools + query, select top 5 relevant tools via cosine similarity
- *
- * Token savings: 10K → 6.5K per request (40% reduction)
+ * NOTE: Currently configured to allow ALL discovered MCP tools (no restrictions)
+ * Previous behavior: Limited to top 5 tools for token savings
  *
  * How it works:
  * 1. Pre-embed all tool descriptions on server startup (once)
  * 2. For each query, embed the user message
  * 3. Calculate cosine similarity between query and each tool
- * 4. Select top N tools with highest similarity (N=5 for multi-step reasoning support)
- * 5. Return only those tool names to include in the API call
+ * 4. Select top N tools with highest similarity (N=100 to allow all tools)
+ * 5. Return tool names sorted by relevance
  */
 
 import { EmbeddingGenerator } from './embedding-generator';

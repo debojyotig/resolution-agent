@@ -120,12 +120,12 @@ export async function POST(req: Request) {
 
     console.log('[Chat API] Selecting relevant tools using embeddings...');
     const toolSelector = await getToolSelector();
-    // Select top 5 tools (increased from 3 for multi-step reasoning support)
-    const relevantToolNames = await toolSelector.selectRelevantTools(userMessage, 5);
+    // Allow all discovered MCP tools (no restrictions)
+    const relevantToolNames = await toolSelector.selectRelevantTools(userMessage, 100);
 
-    // Get only the selected tools (not all 8!)
+    // Get all selected tools
     const tools = await getSpecificVercelTools(relevantToolNames);
-    console.log(`[Chat API] Using ${Object.keys(tools).length} selected tools (saved ~4K tokens):`, Object.keys(tools));
+    console.log(`[Chat API] Using ${Object.keys(tools).length} tools:`, Object.keys(tools));
 
     // Log rate limiter status
     const limiterStatus = getLimiterStatus(provider);
