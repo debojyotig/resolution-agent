@@ -2,11 +2,11 @@
   "project": "resolution-agent",
   "version": "0.1.0",
   "architecture_version": "v2.0-hybrid",
-  "last_updated": "2025-10-21T11:45:00Z",
+  "last_updated": "2025-10-21T14:30:00Z",
   "current_phase": "phase_1_mvp",
   "status": "in_progress",
-  "next_milestone": "Task 1.9: Integration Testing",
-  "progress_percentage": 85,
+  "next_milestone": "Task 1.16: Server-to-Client Event Streaming",
+  "progress_percentage": 90,
 
   "architectural_evolution": {
     "v1.0": {
@@ -323,6 +323,60 @@
             "Try-catch with fallback",
             "Detailed logging"
           ]
+        },
+        "1.14": {
+          "name": "Conversation History Management with Token-Based Truncation",
+          "status": "complete",
+          "day": "5",
+          "time_slot": "evening",
+          "estimated_hours": 2,
+          "actual_hours": 2,
+          "description": "Token-based conversation history truncation to prevent rate limits from accumulated messages",
+          "git_commit": "7e7342d",
+          "files_created": ["lib/history-manager.ts"],
+          "files_modified": ["app/api/chat/route.ts", ".env.example", "components/ChatArea.tsx", "docs/IMPLEMENTATION_PLAN.md"],
+          "completion_date": "2025-10-21",
+          "enhancements": [
+            "Token-based truncation (more accurate than message count)",
+            "Configurable token budget (default: 20K tokens)",
+            "Always preserves first message (initial context)",
+            "Always keeps last 3 messages (current conversation)",
+            "Optional tool result pruning from old messages",
+            "Detailed truncation stats logging",
+            "Added Clear Chat button for manual reset"
+          ],
+          "token_impact": {
+            "max_history_tokens": 20000,
+            "strategy": "First message + last 3 messages + fill middle with newest",
+            "prevents": "Accumulated history rate limit errors"
+          }
+        },
+        "1.15": {
+          "name": "Adapted Debug Sidebars for Token Optimization Visibility",
+          "status": "complete",
+          "day": "5",
+          "time_slot": "evening",
+          "estimated_hours": 2,
+          "actual_hours": 2,
+          "description": "Repurposed RAG-focused sidebars to display token optimization decisions in real-time",
+          "git_commits": ["pending"],
+          "files_created": ["checkpoints/TASK-1.15-ADAPTED-DEBUG-SIDEBARS.md"],
+          "files_modified": ["components/LeftSidebar.tsx", "components/RightSidebar.tsx", "lib/tool-selector.ts", "lib/response-filter.ts", "lib/history-manager.ts", "docs/IMPLEMENTATION_PLAN.md"],
+          "completion_date": "2025-10-21",
+          "enhancements": [
+            "LeftSidebar → Token Optimization Panel (tool selection, filtering, history events)",
+            "RightSidebar → API Call History Panel (before/after filtering stats)",
+            "Color-coded event badges (blue: tool selection, green: filtering, purple: history)",
+            "Test buttons for UI verification",
+            "Full event listener infrastructure",
+            "Smooth animations and transitions"
+          ],
+          "status_notes": {
+            "ui_complete": true,
+            "server_streaming_pending": true,
+            "reason": "Browser events cannot be emitted from server-side code",
+            "next_step": "Implement AI SDK streaming metadata or SSE endpoint"
+          }
         }
       },
       "success_criteria": [
@@ -576,6 +630,24 @@
       "date": "2025-10-21",
       "message": "Fix: Proper JSON serialization of filtered tool responses",
       "description": "Fixed [object Object] issue by adding JSON.parse(JSON.stringify(filtered)) for proper nested object serialization"
+    },
+    {
+      "commit": "7e7342d",
+      "date": "2025-10-21",
+      "message": "Task 1.14: Conversation History Management with Token-Based Truncation",
+      "description": "Token-based history truncation with 20K token budget, preserves first and last 3 messages, added Clear Chat button"
+    },
+    {
+      "commit": "46c9878",
+      "date": "2025-10-21",
+      "message": "Enhancement: Add Clear Conversation button to prevent rate limits",
+      "description": "Added manual conversation reset button in ChatArea footer to clear accumulated history"
+    },
+    {
+      "commit": "pending",
+      "date": "2025-10-21",
+      "message": "Task 1.15: Adapted Debug Sidebars for Token Optimization Visibility",
+      "description": "Repurposed LeftSidebar and RightSidebar for token optimization debugging, UI complete with test buttons"
     }
   ],
 
@@ -636,7 +708,10 @@
       "checkpoints/PHASE-1-DAY-1-2-MORNING.md",
       "checkpoints/PHASE-1-DAY-2-3-AFTERNOON-MORNING.md",
       "checkpoints/PHASE-1-DAY-3-4-AFTERNOON-MORNING.md",
-      "checkpoints/TASK-1.11-UI-ENHANCEMENTS.md"
+      "checkpoints/TASK-1.11-UI-ENHANCEMENTS.md",
+      "checkpoints/TASK-1.12-INTELLIGENT-TOOL-SELECTION.md",
+      "checkpoints/TASK-1.13-RESPONSE-FILTERING.md",
+      "checkpoints/TASK-1.15-ADAPTED-DEBUG-SIDEBARS.md"
     ],
     "research": [
       "https://github.com/anthropics/claude-quickstarts/tree/main/customer-support-agent"

@@ -3,183 +3,186 @@
 import React, { useState, useEffect } from "react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import {
-  User,
-  DollarSign,
-  Info,
-  Wrench,
-  Zap,
-  Building2,
-  Scale,
-  ChartBarBig,
-  CircleHelp,
+  Filter,
+  Layers,
+  History,
+  TrendingDown,
+  Clock,
 } from "lucide-react";
 
-interface ThinkingContent {
+interface OptimizationEvent {
   id: string;
+  timestamp: string;
+  type: 'tool_selection' | 'response_filter' | 'history_truncation';
   content: string;
-  user_mood?: string;
-  matched_categories?: string[];
-  debug?: {
-    context_used: boolean;
+  stats?: {
+    toolsSelected?: number;
+    toolsTotal?: number;
+    tokensSaved?: number;
+    savingsPercent?: number;
+    topTools?: Array<{ name: string; similarity: number }>;
+    // For response_filter
+    originalSize?: number;
+    filteredSize?: number;
+    // For history_truncation
+    messagesRemoved?: number;
+    toolResultsPruned?: number;
   };
 }
 
-const getDebugPillColor = (value: boolean): string => {
-  return value
-    ? "bg-green-100 text-green-800 border-green-300" // Success
-    : "bg-yellow-100 text-yellow-800 border-yellow-300"; // Not Used/Not Relevant
+const getOptimizationTypeIcon = (type: string) => {
+  switch (type) {
+    case 'tool_selection':
+      return <Layers className="w-4 h-4" />;
+    case 'response_filter':
+      return <Filter className="w-4 h-4" />;
+    case 'history_truncation':
+      return <History className="w-4 h-4" />;
+    default:
+      return <TrendingDown className="w-4 h-4" />;
+  }
 };
 
-const getMoodColor = (mood: string): string => {
+const getOptimizationTypeColor = (type: string): string => {
   const colors: { [key: string]: string } = {
-    positive: "bg-green-100 text-green-800",
-    negative: "bg-red-100 text-red-800",
-    curious: "bg-blue-100 text-blue-800",
-    frustrated: "bg-orange-100 text-orange-800",
-    confused: "bg-yellow-100 text-yellow-800",
-    neutral: "bg-gray-100 text-gray-800",
+    tool_selection: "bg-blue-100 text-blue-800 border-blue-300",
+    response_filter: "bg-green-100 text-green-800 border-green-300",
+    history_truncation: "bg-purple-100 text-purple-800 border-purple-300",
   };
-  return colors[mood?.toLowerCase()] || "bg-gray-100 text-gray-800";
+  return colors[type] || "bg-gray-100 text-gray-800 border-gray-300";
 };
 
-const MAX_THINKING_HISTORY = 15;
+const MAX_OPTIMIZATION_HISTORY = 15;
 
 const LeftSidebar: React.FC = () => {
-  const [thinkingContents, setThinkingContents] = useState<ThinkingContent[]>(
+  const [optimizationEvents, setOptimizationEvents] = useState<OptimizationEvent[]>(
     [],
   );
 
   useEffect(() => {
-    const handleUpdateSidebar = (event: CustomEvent<ThinkingContent>) => {
+    const handleOptimizationEvent = (event: CustomEvent<OptimizationEvent>) => {
       if (event.detail && event.detail.id) {
-        console.log("🔍 DEBUG: Sidebar Event:", event.detail);
-        setThinkingContents((prev) => {
+        console.log("🔍 Optimization Event:", event.detail);
+        setOptimizationEvents((prev) => {
           const exists = prev.some((item) => item.id === event.detail.id);
           if (!exists) {
             console.log(
-              "📝 New thinking entry: ",
-              event.detail.content.slice(0, 50) + "...",
-            ); // Shows first 50 chars
+              "📊 New optimization entry:",
+              event.detail.type,
+              event.detail.stats?.savingsPercent + "%",
+            );
 
-            // Add a timestamp!
-            const enhancedEntry = {
-              ...event.detail,
-              timestamp: new Date().toISOString(),
-            };
-
-            const newHistory = [enhancedEntry, ...prev].slice(
+            const newHistory = [event.detail, ...prev].slice(
               0,
-              MAX_THINKING_HISTORY,
-            ); // Always keep latest 20
+              MAX_OPTIMIZATION_HISTORY,
+            );
 
             return newHistory;
           }
           return prev;
         });
       } else {
-        console.warn("Missing 'id' in sidebar event detail:", event.detail);
+        console.warn("Missing 'id' in optimization event detail:", event.detail);
       }
     };
 
     window.addEventListener(
-      "updateSidebar",
-      handleUpdateSidebar as EventListener,
+      "optimizationEvent",
+      handleOptimizationEvent as EventListener,
     );
     return () =>
       window.removeEventListener(
-        "updateSidebar",
-        handleUpdateSidebar as EventListener,
+        "optimizationEvent",
+        handleOptimizationEvent as EventListener,
       );
   }, []);
+
+  const emitTestEvent = () => {
+    const testEvent: OptimizationEvent = {
+      id: `test_${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      type: 'response_filter',
+      content: `Filtered call_rest_api response: 85% saved (12 fields, 45 array items)`,
+      stats: {
+        originalSize: 15420,
+        filteredSize: 2313,
+        tokensSaved: 3276,
+        savingsPercent: 85
+      }
+    };
+    window.dispatchEvent(new CustomEvent('optimizationEvent', { detail: testEvent }));
+  };
 
   return (
     <aside className="w-[380px] pl-4 overflow-hidden pb-4">
       <Card className="h-full overflow-hidden">
-        <CardHeader>
+        <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle className="text-sm font-medium leading-none">
-            Assistant Thinking
+            Token Optimization
           </CardTitle>
+          <button
+            onClick={emitTestEvent}
+            className="text-xs px-2 py-1 rounded bg-muted hover:bg-muted/80 transition-colors"
+          >
+            Test Event
+          </button>
         </CardHeader>
         <CardContent className="overflow-y-auto h-[calc(100%-45px)]">
-          {thinkingContents.length === 0 ? (
+          {optimizationEvents.length === 0 ? (
             <div className="text-sm text-muted-foreground">
-              The assistant inner dialogue will appear here for you to debug it
+              <p>Token optimization decisions will appear here in real-time.</p>
+              <p className="mt-2 text-xs">Note: Server-to-client event streaming is pending. Click "Test Event" to verify UI works.</p>
             </div>
           ) : (
-            thinkingContents.map((content) => (
+            optimizationEvents.map((event) => (
               <Card
-                key={content.id}
+                key={event.id}
                 className="mb-4 animate-fade-in-up"
                 style={{
                   animationDuration: "600ms",
                   animationFillMode: "backwards",
-                  animationTimingFunction: "cubic-bezier(0.2, 0.8, 0.2, 1)", // This adds bounce
+                  animationTimingFunction: "cubic-bezier(0.2, 0.8, 0.2, 1)",
                 }}
               >
                 <CardContent className="py-4">
-                  <div className="text-sm text-muted-foreground">
-                    {content.content}
+                  {/* Event type badge */}
+                  <div className="flex items-center gap-2 mb-2">
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium border ${getOptimizationTypeColor(event.type)}`}
+                    >
+                      {getOptimizationTypeIcon(event.type)}
+                      {event.type.replace('_', ' ').split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')}
+                    </span>
+                    {event.stats?.savingsPercent && (
+                      <span className="text-xs text-green-600 font-semibold flex items-center gap-1">
+                        <TrendingDown className="w-3 h-3" />
+                        {event.stats.savingsPercent}% saved
+                      </span>
+                    )}
                   </div>
-                  {content.user_mood && content.debug && (
-                    <div className="flex items-center space-x-2 mt-4 text-xs">
-                      {/* Mood */}
-                      <span
-                        className={`px-2 py-1 rounded-full ${getMoodColor(content.user_mood)}`}
-                      >
-                        {content.user_mood.charAt(0).toUpperCase() +
-                          content.user_mood.slice(1)}
-                      </span>
 
-                      <span
-                        className={`px-2 py-1 rounded-full ${getDebugPillColor(content.debug.context_used)}`}
-                      >
-                        Context: {content.debug.context_used ? "✅" : "❌"}
-                      </span>
+                  {/* Event content */}
+                  <div className="text-sm text-muted-foreground mb-2">
+                    {event.content}
+                  </div>
+
+                  {/* Stats details */}
+                  {event.stats && (
+                    <div className="text-xs text-muted-foreground space-y-1 mt-3 pt-3 border-t">
+                      {event.stats.tokensSaved && (
+                        <div>Tokens saved: <span className="font-semibold text-foreground">{event.stats.tokensSaved.toLocaleString()}</span></div>
+                      )}
+                      {event.stats.toolsSelected && event.stats.toolsTotal && (
+                        <div>Tools: <span className="font-semibold text-foreground">{event.stats.toolsSelected}/{event.stats.toolsTotal}</span></div>
+                      )}
+                      {event.stats.messagesRemoved && (
+                        <div>Messages removed: <span className="font-semibold text-foreground">{event.stats.messagesRemoved}</span></div>
+                      )}
+                      {event.stats.originalSize && event.stats.filteredSize && (
+                        <div>Size: <span className="font-semibold text-foreground">{event.stats.filteredSize.toLocaleString()}</span> <span className="text-muted-foreground">(was {event.stats.originalSize.toLocaleString()})</span></div>
+                      )}
                     </div>
                   )}
-                  {content.matched_categories &&
-                    content.matched_categories.length > 0 && (
-                      <div className="mt-2">
-                        {content.matched_categories.map((category) => (
-                          <div
-                            key={category}
-                            className="inline-flex items-center mr-2 mt-2 text-muted-foreground text-xs py-0"
-                          >
-                            {category === "account" && (
-                              <User className="w-3 h-3 mr-1" />
-                            )}
-                            {category === "billing" && (
-                              <DollarSign className="w-3 h-3 mr-1" />
-                            )}
-                            {category === "feature" && (
-                              <Zap className="w-3 h-3 mr-1" />
-                            )}
-                            {category === "internal" && (
-                              <Building2 className="w-3 h-3 mr-1" />
-                            )}
-                            {category === "legal" && (
-                              <Scale className="w-3 h-3 mr-1" />
-                            )}
-                            {category === "other" && (
-                              <CircleHelp className="w-3 h-3 mr-1" />
-                            )}
-                            {category === "technical" && (
-                              <Wrench className="w-3 h-3 mr-1" />
-                            )}
-                            {category === "usage" && (
-                              <ChartBarBig className="w-3 h-3 mr-1" />
-                            )}
-                            {category
-                              .split("_")
-                              .map(
-                                (word) =>
-                                  word.charAt(0).toUpperCase() + word.slice(1),
-                              )
-                              .join(" ")}
-                          </div>
-                        ))}
-                      </div>
-                    )}
                 </CardContent>
               </Card>
             ))

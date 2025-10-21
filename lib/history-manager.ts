@@ -232,6 +232,9 @@ export class HistoryManager {
       toolResultsPruned,
     };
 
+    // TODO Task 1.15: Optimization stats need to be sent to client via streaming metadata
+    // For now, stats are only visible in server console logs
+
     return { messages: truncated, stats };
   }
 }

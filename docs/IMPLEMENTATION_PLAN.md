@@ -1655,6 +1655,337 @@ FILTER_MAX_ARRAY_ITEMS=10                   # Keep at most N items
 
 ---
 
+### Task 1.15: Adapted Debug Sidebars for Token Optimization Visibility (Day 5 - Evening)
+
+**Objective**: Adapt the existing LeftSidebar and RightSidebar components to visualize token optimization decisions in real-time, providing debugging insights and demo-ready UI for Tasks 1.12-1.14.
+
+**Background**:
+- Sidebars exist from customer-support-agent template but are disabled (`NEXT_PUBLIC_INCLUDE_LEFT_SIDEBAR=false`)
+- Original purpose: Show RAG sources and assistant thinking for customer support
+- Can be repurposed to show tool selection reasoning and API call history
+- Provides professional debugging UI for token optimization strategies
+
+**Benefits**:
+- **Visual Debugging**: See tool selection decisions, filter stats, and history truncation in real-time
+- **Demo-Ready**: Impressive visualization for showcasing 55% token savings
+- **Educational**: Understand how semantic embeddings work in practice
+- **Transparency**: Track which tools were selected and why
+- **API Timeline**: Chronological view of API calls during investigation
+
+**Implementation**:
+
+**Component 1: Adapt LeftSidebar → "Optimization Panel"**
+
+**File: components/LeftSidebar.tsx (MODIFIED - ~200 lines)**
+
+Purpose: Show tool selection, response filtering, and history management decisions
+
+```typescript
+interface OptimizationEvent {
+  id: string;
+  timestamp: string;
+  type: 'tool_selection' | 'response_filter' | 'history_truncation';
+  content: string;
+  stats?: {
+    toolsSelected?: number;
+    toolsTotal?: number;
+    tokensSaved?: number;
+    savingsPercent?: number;
+    topTools?: Array<{ name: string; similarity: number }>;
+  };
+}
+
+const LeftSidebar: React.FC = () => {
+  const [optimizationEvents, setOptimizationEvents] = useState<OptimizationEvent[]>([]);
+
+  useEffect(() => {
+    const handleOptimizationEvent = (event: CustomEvent<OptimizationEvent>) => {
+      setOptimizationEvents((prev) =>
+        [event.detail, ...prev].slice(0, 15) // Keep last 15 events
+      );
+    };
+
+    window.addEventListener('optimizationEvent', handleOptimizationEvent as EventListener);
+    return () => window.removeEventListener('optimizationEvent', handleOptimizationEvent as EventListener);
+  }, []);
+
+  return (
+    <aside className="w-[380px] pl-4 overflow-hidden pb-4">
+      <Card className="h-full overflow-hidden">
+        <CardHeader>
+          <CardTitle className="text-sm font-medium leading-none">
+            Token Optimization
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="overflow-y-auto h-[calc(100%-45px)]">
+          {optimizationEvents.map((event) => (
+            <Card key={event.id} className="mb-4 animate-fade-in-up">
+              <CardContent className="py-4">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs text-muted-foreground">
+                    {event.type === 'tool_selection' && '🔧 Tool Selection'}
+                    {event.type === 'response_filter' && '🔍 Response Filter'}
+                    {event.type === 'history_truncation' && '📚 History Mgmt'}
+                  </span>
+                  {event.stats?.savingsPercent && (
+                    <span className="px-2 py-1 bg-green-100 text-green-800 rounded-full text-xs">
+                      {event.stats.savingsPercent}% saved
+                    </span>
+                  )}
+                </div>
+                <div className="text-sm text-muted-foreground">
+                  {event.content}
+                </div>
+                {event.stats?.topTools && (
+                  <div className="mt-2 space-y-1">
+                    {event.stats.topTools.map((tool) => (
+                      <div key={tool.name} className="text-xs flex items-center justify-between">
+                        <span>{tool.name}</span>
+                        <span className="text-muted-foreground">
+                          {(tool.similarity * 100).toFixed(0)}%
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          ))}
+        </CardContent>
+      </Card>
+    </aside>
+  );
+};
+```
+
+**Component 2: Adapt RightSidebar → "API Call History"**
+
+**File: components/RightSidebar.tsx (MODIFIED - ~220 lines)**
+
+Purpose: Show chronological timeline of API calls with before/after filtering stats
+
+```typescript
+interface APICallEvent {
+  id: string;
+  timestamp: string;
+  toolName: string;
+  endpoint: string;
+  originalSize: number;
+  filteredSize: number;
+  savingsPercent: number;
+  query: string;
+}
+
+const RightSidebar: React.FC = () => {
+  const [apiCalls, setApiCalls] = useState<APICallEvent[]>([]);
+
+  useEffect(() => {
+    const handleAPICall = (event: CustomEvent<APICallEvent>) => {
+      setApiCalls((prev) =>
+        [event.detail, ...prev].slice(0, 15) // Keep last 15 calls
+      );
+    };
+
+    window.addEventListener('apiCallEvent', handleAPICall as EventListener);
+    return () => window.removeEventListener('apiCallEvent', handleAPICall as EventListener);
+  }, []);
+
+  return (
+    <aside className="w-[380px] pr-4 overflow-hidden pb-4">
+      <Card className="h-full overflow-hidden">
+        <CardHeader>
+          <CardTitle className="text-sm font-medium leading-none">
+            API Call History
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="overflow-y-auto h-[calc(100%-45px)]">
+          {apiCalls.map((call) => (
+            <Card key={call.id} className="mb-4 animate-fade-in-up">
+              <CardContent className="py-4">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-medium">{call.toolName}</span>
+                  <span className="px-2 py-1 bg-blue-100 text-blue-800 rounded-full text-xs">
+                    {call.savingsPercent}% filtered
+                  </span>
+                </div>
+                <div className="text-xs text-muted-foreground mb-2">
+                  {call.endpoint}
+                </div>
+                <div className="text-xs space-y-1">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Original:</span>
+                    <span>{(call.originalSize / 1024).toFixed(1)}KB</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Filtered:</span>
+                    <span>{(call.filteredSize / 1024).toFixed(1)}KB</span>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </CardContent>
+      </Card>
+    </aside>
+  );
+};
+```
+
+**Component 3: Event Emission from Optimizers**
+
+**File 1: lib/tool-selector.ts (MODIFIED - add ~15 lines)**
+
+```typescript
+// After tool selection in selectRelevantTools():
+if (typeof window !== 'undefined') {
+  window.dispatchEvent(new CustomEvent('optimizationEvent', {
+    detail: {
+      id: `tool_selection_${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      type: 'tool_selection',
+      content: `Selected ${selectedToolNames.length}/${allToolNames.length} tools for: "${query.slice(0, 50)}..."`,
+      stats: {
+        toolsSelected: selectedToolNames.length,
+        toolsTotal: allToolNames.length,
+        tokensSaved: (allToolNames.length - selectedToolNames.length) * 1250,
+        savingsPercent: Math.round(((allToolNames.length - selectedToolNames.length) / allToolNames.length) * 100),
+        topTools: selectedToolNames.slice(0, 3).map(name => ({
+          name,
+          similarity: toolScores.find(s => s.toolName === name)?.similarity || 0
+        }))
+      }
+    }
+  }));
+}
+```
+
+**File 2: lib/response-filter.ts (MODIFIED - add ~20 lines)**
+
+```typescript
+// After filtering in filterResponse():
+if (typeof window !== 'undefined') {
+  window.dispatchEvent(new CustomEvent('optimizationEvent', {
+    detail: {
+      id: `filter_${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      type: 'response_filter',
+      content: `Filtered ${toolName} response: ${stats.fieldsRemoved} fields, ${stats.arrayItemsRemoved} array items removed`,
+      stats: {
+        tokensSaved: Math.round((stats.originalSize - stats.filteredSize) / 4),
+        savingsPercent: stats.savingsPercent
+      }
+    }
+  }));
+
+  // Also emit API call event for RightSidebar
+  window.dispatchEvent(new CustomEvent('apiCallEvent', {
+    detail: {
+      id: `api_${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      toolName,
+      endpoint: toolName, // Could be enhanced with actual endpoint
+      originalSize: stats.originalSize,
+      filteredSize: stats.filteredSize,
+      savingsPercent: stats.savingsPercent,
+      query: query.slice(0, 100)
+    }
+  }));
+}
+```
+
+**File 3: lib/history-manager.ts (MODIFIED - add ~15 lines)**
+
+```typescript
+// After truncation in truncateHistory():
+if (typeof window !== 'undefined' && stats.savingsPercent > 0) {
+  window.dispatchEvent(new CustomEvent('optimizationEvent', {
+    detail: {
+      id: `history_${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      type: 'history_truncation',
+      content: `Truncated history: ${stats.originalMessages} → ${stats.keptMessages} messages, ${stats.toolResultsPruned} tool results pruned`,
+      stats: {
+        tokensSaved: stats.estimatedOriginalTokens - stats.estimatedKeptTokens,
+        savingsPercent: stats.savingsPercent
+      }
+    }
+  }));
+}
+```
+
+**Component 4: Enable Sidebars in App**
+
+**File: app/page.tsx (MODIFIED - change 2 lines)**
+
+```typescript
+// Change from:
+const includeLeftSidebar = process.env.NEXT_PUBLIC_INCLUDE_LEFT_SIDEBAR === 'true';
+const includeRightSidebar = process.env.NEXT_PUBLIC_INCLUDE_RIGHT_SIDEBAR === 'true';
+
+// To: (or set in .env.local)
+const includeLeftSidebar = true;  // Enable adapted left sidebar
+const includeRightSidebar = true; // Enable adapted right sidebar
+```
+
+**Component 5: npm Scripts**
+
+**File: package.json (MODIFIED - add 1 script)**
+
+```json
+{
+  "scripts": {
+    "dev:full": "NEXT_PUBLIC_INCLUDE_LEFT_SIDEBAR=true NEXT_PUBLIC_INCLUDE_RIGHT_SIDEBAR=true next dev"
+  }
+}
+```
+
+**Testing Strategy**:
+1. Start with `npm run dev:full` to enable both sidebars
+2. Send a query and verify left sidebar shows tool selection
+3. Verify right sidebar shows API call history
+4. Check that events appear in real-time
+5. Test with long conversations to see history truncation events
+6. Verify visual consistency with shadcn/ui theme
+
+**Expected Results**:
+- **Left Sidebar**: Shows 15 most recent optimization events (tool selection, filtering, history truncation)
+- **Right Sidebar**: Shows 15 most recent API calls with before/after stats
+- **Real-time Updates**: Events appear as optimizations happen
+- **Professional UI**: Matches existing shadcn/ui design
+- **No Performance Impact**: Events are fire-and-forget, non-blocking
+
+**Configuration**:
+
+Add to `.env.example` and `.env.local`:
+```bash
+# Sidebar Configuration (Optional)
+NEXT_PUBLIC_INCLUDE_LEFT_SIDEBAR=true   # Show optimization events
+NEXT_PUBLIC_INCLUDE_RIGHT_SIDEBAR=true  # Show API call history
+```
+
+**Benefits for Resolution Agent**:
+1. **Debugging**: Visual confirmation that optimizations are working
+2. **Education**: See how semantic selection works in practice
+3. **Demos**: Impressive visualization for showcasing to stakeholders
+4. **Monitoring**: Track token savings in real-time
+5. **Transparency**: Understand why certain tools were selected
+
+**Trade-offs**:
+- **Screen Real Estate**: Sidebars take 760px horizontal space (380px each)
+- **Complexity**: Additional event emission logic in optimizers
+- **Browser-Only**: Events only work in browser (not during SSR)
+
+**When to Enable**:
+- ✅ Debugging token optimization issues
+- ✅ Demos and presentations
+- ✅ Development and testing
+- ❌ Production (unless needed for monitoring)
+- ❌ Mobile devices (too narrow)
+
+**Estimated Time**: 2-3 hours
+
+---
+
 ### Task 1.8: Integration Testing & General-Purpose Use Cases (Day 5)
 
 **Objective**: Test end-to-end chat flow and validate general-purpose use cases.

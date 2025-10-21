@@ -119,6 +119,9 @@ export class ToolSelector {
       console.log(`  - ${name} ${isMandatory ? '[MANDATORY]' : `(similarity: ${sim?.similarity.toFixed(3)})`}`);
     });
 
+    // TODO Task 1.15: Optimization stats need to be sent to client via streaming metadata
+    // For now, stats are only visible in server console logs
+
     return selected;
   }
 

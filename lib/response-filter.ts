@@ -116,6 +116,9 @@ export class ResponseFilter {
         ((stats.originalSize - stats.filteredSize) / stats.originalSize) * 100
       );
 
+      // TODO Task 1.15: Optimization stats need to be sent to client via streaming metadata
+      // For now, stats are only visible in server console logs
+
       return { filtered, stats };
     } catch (error) {
       // Fallback: Return original response if filtering fails

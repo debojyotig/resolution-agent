@@ -2,128 +2,80 @@
 
 import React, { useState, useEffect } from "react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
-import { FileIcon, MessageCircleIcon } from "lucide-react";
-import FullSourceModal from "./FullSourceModal";
+import { Activity, TrendingDown, Clock, Database } from "lucide-react";
 
-interface RAGSource {
+interface APICallEvent {
   id: string;
-  fileName: string;
-  snippet: string;
-  score: number;
-  timestamp?: string;
-}
-
-interface RAGHistoryItem {
-  sources: RAGSource[];
   timestamp: string;
+  toolName: string;
+  endpoint: string;
+  originalSize: number;
+  filteredSize: number;
+  savingsPercent: number;
   query: string;
 }
 
-interface DebugInfo {
-  context_used: boolean;
-}
-
-interface SidebarEvent {
-  id: string;
-  content: string;
-  user_mood?: string;
-  debug?: DebugInfo;
-}
-
-const truncateSnippet = (text: string): string => {
-  return text?.length > 150 ? `${text.slice(0, 100)}...` : text || "";
+const truncateText = (text: string, maxLength: number = 50): string => {
+  return text?.length > maxLength ? `${text.slice(0, maxLength)}...` : text || "";
 };
 
-const getScoreColor = (score: number): string => {
-  if (score > 0.6) return "bg-green-100 text-green-800";
-  if (score > 0.4) return "bg-yellow-100 text-yellow-800";
-  return "bg-red-100 text-red-800";
+const getSavingsColor = (savingsPercent: number): string => {
+  if (savingsPercent > 60) return "bg-green-100 text-green-800 border-green-300";
+  if (savingsPercent > 30) return "bg-blue-100 text-blue-800 border-blue-300";
+  return "bg-gray-100 text-gray-800 border-gray-300";
 };
 
-const MAX_HISTORY = 15;
+const formatBytes = (bytes: number): string => {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+const MAX_API_CALL_HISTORY = 15;
 
 const RightSidebar: React.FC = () => {
-  const [ragHistory, setRagHistory] = useState<RAGHistoryItem[]>([]);
-  const [shouldShowSources, setShouldShowSources] = useState(false);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [selectedSource, setSelectedSource] = useState<RAGSource | null>(null);
+  const [apiCallHistory, setApiCallHistory] = useState<APICallEvent[]>([]);
 
   useEffect(() => {
-    const updateRAGSources = (
-      event: CustomEvent<{
-        sources: RAGSource[];
-        query: string;
-        debug?: DebugInfo;
-      }>,
-    ) => {
-      console.log("🔍 RAG event received:", event.detail);
-      const { sources, query, debug } = event.detail;
+    const handleAPICallEvent = (event: CustomEvent<APICallEvent>) => {
+      if (event.detail && event.detail.id) {
+        console.log("📡 API Call Event:", event.detail);
 
-      const shouldDisplaySources = debug?.context_used;
+        setApiCallHistory((prev) => {
+          const exists = prev.some((item) => item.id === event.detail.id);
+          if (!exists) {
+            console.log(
+              "📞 New API call:",
+              event.detail.toolName,
+              `${event.detail.savingsPercent}% saved`,
+            );
 
-      if (
-        Array.isArray(sources) &&
-        sources.length > 0 &&
-        shouldDisplaySources
-      ) {
-        const cleanedSources = sources.map((source) => ({
-          ...source,
-          snippet: source.snippet || "No preview available",
-          fileName:
-            (source.fileName || "").replace(/_/g, " ").replace(".txt", "") ||
-            "Unnamed",
-          timestamp: new Date().toISOString(),
-        }));
+            const newHistory = [event.detail, ...prev].slice(
+              0,
+              MAX_API_CALL_HISTORY,
+            );
 
-        const historyItem: RAGHistoryItem = {
-          sources: cleanedSources,
-          timestamp: new Date().toISOString(),
-          query: query || "Unknown query",
-        };
-
-        setRagHistory((prev) => {
-          const newHistory = [historyItem, ...prev];
-          return newHistory.slice(0, MAX_HISTORY);
+            return newHistory;
+          }
+          return prev;
         });
-
-        console.log(
-          "🔍 Sources displayed:",
-          shouldDisplaySources ? "YES" : "NO",
-        );
+      } else {
+        console.warn("Missing 'id' in API call event detail:", event.detail);
       }
     };
 
-    const updateDebug = (event: CustomEvent<SidebarEvent>) => {
-      const debug = event.detail.debug;
-      const shouldShow = debug?.context_used ?? false;
-      setShouldShowSources(shouldShow);
-    };
-
     window.addEventListener(
-      "updateRagSources" as any,
-      updateRAGSources as EventListener,
-    );
-    window.addEventListener(
-      "updateSidebar" as any,
-      updateDebug as EventListener,
+      "apiCallEvent",
+      handleAPICallEvent as EventListener,
     );
 
     return () => {
       window.removeEventListener(
-        "updateRagSources" as any,
-        updateRAGSources as EventListener,
-      );
-      window.removeEventListener(
-        "updateSidebar" as any,
-        updateDebug as EventListener,
+        "apiCallEvent",
+        handleAPICallEvent as EventListener,
       );
     };
   }, []);
-
-  const handleViewFullSource = (source: RAGSource) => {
-    setSelectedSource(source);
-    setIsModalOpen(true);
-  };
 
   const fadeInUpClass = "animate-fade-in-up";
   const fadeStyle = {
@@ -132,77 +84,113 @@ const RightSidebar: React.FC = () => {
     animationTimingFunction: "cubic-bezier(0.2, 0.8, 0.2, 1)",
   };
 
+  const emitTestEvent = () => {
+    const testEvent: APICallEvent = {
+      id: `test_api_${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      toolName: "call_rest_api",
+      endpoint: "/api/graphql",
+      originalSize: 24680,
+      filteredSize: 4120,
+      savingsPercent: 83,
+      query: "Get all companies with their recent orders and customer details"
+    };
+    window.dispatchEvent(new CustomEvent('apiCallEvent', { detail: testEvent }));
+  };
+
   return (
     <aside className="w-[380px] pr-4 overflow-hidden pb-4">
       <Card
         className={`${fadeInUpClass} h-full overflow-hidden`}
         style={fadeStyle}
       >
-        <CardHeader>
-          <CardTitle className="text-sm font-medium leading-none">
-            Knowledge Base History
+        <CardHeader className="flex flex-row items-center justify-between">
+          <CardTitle className="text-sm font-medium leading-none flex items-center gap-2">
+            <Activity className="w-4 h-4" />
+            API Call History
           </CardTitle>
+          <button
+            onClick={emitTestEvent}
+            className="text-xs px-2 py-1 rounded bg-muted hover:bg-muted/80 transition-colors"
+          >
+            Test Event
+          </button>
         </CardHeader>
         <CardContent className="overflow-y-auto h-[calc(100%-45px)]">
-          {ragHistory.length === 0 && (
+          {apiCallHistory.length === 0 ? (
             <div className="text-sm text-muted-foreground">
-              The assistant will display sources here once finding them
+              <p>API calls with filtering stats will appear here in real-time.</p>
+              <p className="mt-2 text-xs">Note: Server-to-client event streaming is pending. Click "Test Event" to verify UI works.</p>
             </div>
-          )}
-          {ragHistory.map((historyItem, index) => (
-            <div
-              key={historyItem.timestamp}
-              className={`mb-6 ${fadeInUpClass}`}
-              style={{ ...fadeStyle, animationDelay: `${index * 50}ms` }}
-            >
-              <div className="flex items-center text-xs text-muted-foreground mb-2 gap-1">
-                <MessageCircleIcon
-                  size={14}
-                  className="text-muted-foreground"
-                />
-                <span>{historyItem.query}</span>
-              </div>
-              {historyItem.sources.map((source, sourceIndex) => (
-                <Card
-                  key={source.id}
-                  className={`mb-2 ${fadeInUpClass}`}
-                  style={{
-                    ...fadeStyle,
-                    animationDelay: `${index * 100 + sourceIndex * 75}ms`,
-                  }}
-                >
-                  <CardContent className="py-4">
-                    <p className="text-sm text-muted-foreground">
-                      {truncateSnippet(source.snippet)}
-                    </p>
-                    <div className="flex flex-col gap-2">
-                      <div
-                        className={`${getScoreColor(source.score)} px-2 py-1 mt-4 rounded-full text-xs inline-block w-fit`}
-                      >
-                        {(source.score * 100).toFixed(0)}% match
-                      </div>
-                      <div
-                        className="inline-flex items-center mr-2 mt-2 text-muted-foreground text-xs py-0 cursor-pointer hover:text-gray-600"
-                        onClick={() => handleViewFullSource(source)}
-                      >
-                        <FileIcon className="w-4 h-4 min-w-[12px] min-h-[12px] mr-2" />
-                        <span className="text-xs underline">
-                          {truncateSnippet(source.fileName || "Unnamed")}
-                        </span>
-                      </div>
+          ) : (
+            apiCallHistory.map((apiCall, index) => (
+              <Card
+                key={apiCall.id}
+                className={`mb-4 ${fadeInUpClass}`}
+                style={{
+                  ...fadeStyle,
+                  animationDelay: `${index * 50}ms`,
+                }}
+              >
+                <CardContent className="py-4">
+                  {/* Tool name and timestamp */}
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-2">
+                      <Database className="w-4 h-4 text-muted-foreground" />
+                      <span className="text-sm font-semibold text-foreground">
+                        {apiCall.toolName}
+                      </span>
                     </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          ))}
+                    <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                      <Clock className="w-3 h-3" />
+                      {new Date(apiCall.timestamp).toLocaleTimeString()}
+                    </div>
+                  </div>
+
+                  {/* Query preview */}
+                  <div className="text-xs text-muted-foreground mb-3">
+                    {truncateText(apiCall.query, 60)}
+                  </div>
+
+                  {/* Savings badge */}
+                  {apiCall.savingsPercent > 0 && (
+                    <div className="flex items-center gap-2 mb-3">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium border ${getSavingsColor(apiCall.savingsPercent)}`}
+                      >
+                        <TrendingDown className="w-3 h-3" />
+                        {apiCall.savingsPercent}% reduced
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Before/After stats */}
+                  <div className="text-xs space-y-1 pt-3 border-t">
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Original:</span>
+                      <span className="font-semibold text-foreground">
+                        {formatBytes(apiCall.originalSize)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Filtered:</span>
+                      <span className="font-semibold text-green-600">
+                        {formatBytes(apiCall.filteredSize)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Saved:</span>
+                      <span className="font-semibold text-green-600">
+                        {formatBytes(apiCall.originalSize - apiCall.filteredSize)}
+                      </span>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            ))
+          )}
         </CardContent>
       </Card>
-      <FullSourceModal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        source={selectedSource}
-      />
     </aside>
   );
 };
