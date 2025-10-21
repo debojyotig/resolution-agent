@@ -226,7 +226,8 @@ export async function POST(req: Request) {
               console.log(`  - Array items removed: ${stats.arrayItemsRemoved}`);
 
               // Replace result with filtered version
-              toolResult.result = filtered;
+              // Ensure proper JSON serialization to avoid [object Object] issues
+              toolResult.result = JSON.parse(JSON.stringify(filtered));
             } catch (error) {
               console.error(`[Response Filter] Error filtering ${toolResult.toolName}:`, error);
               // Keep original result on error
