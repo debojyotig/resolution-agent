@@ -78,7 +78,8 @@ export class ToolSelector {
     }
 
     // Mandatory tools that should always be included
-    const mandatoryTools = ['call_rest_api'];
+    // Both REST and GraphQL are core API calling tools
+    const mandatoryTools = ['call_rest_api', 'call_graphql'];
 
     // Generate embedding for user query
     const queryEmbedding = await this.embeddingGenerator.generate(query);
