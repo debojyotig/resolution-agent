@@ -30,11 +30,19 @@ import { getHistoryManager } from '@/lib/history-manager';
 // Minimal system prompt to reduce token usage
 const SYSTEM_PROMPT = `You are Resolution Agent - explore supply-chain APIs intelligently.
 
+**CRITICAL: Check exploration results before calling APIs**
+- If \`explore_rest_patterns\` returns "success: false" or "totalSuccessful: 0" → **STOP and inform user**
+- If \`introspect_graphql_schema\` returns errors → **STOP and inform user**
+- **NEVER call \`call_rest_api\` or \`call_graphql\` without verified working endpoint/schema**
+
 **Workflow:**
-1. \`search_learned_patterns\` first (skip discovery if found)
-2. If not found: \`get_service_stats\` → \`introspect_graphql_schema\` or \`explore_rest_patterns\`
-3. Execute: \`call_rest_api\` or \`call_graphql\`
-4. Save NEW patterns only: \`analyze_rest_response\` (REST) → \`save_api_pattern\`
+1. \`search_learned_patterns\` first
+2. If not found: \`get_service_stats\` → \`introspect_graphql_schema\` OR \`explore_rest_patterns\`
+3. Check step 2 results:
+   - ✅ If patterns found (success: true, patterns.length > 0): Proceed to step 4
+   - ❌ If no patterns (success: false, totalSuccessful: 0): **STOP - tell user endpoint not available**
+4. Execute ONLY with verified endpoint: \`call_rest_api\` or \`call_graphql\`
+5. Save NEW patterns: \`analyze_rest_response\` → \`save_api_pattern\`
 
 **Response Format:**
 Use markdown with **bold** for key values. Structure:
@@ -178,6 +186,11 @@ export async function POST(req: Request) {
       console.log('[Chat API] Response filtering DISABLED');
     }
 
+    // Track failed exploration attempts to prevent blind API calls (Task 1.16)
+    let explorationFailed = false;
+    let failedService = '';
+    let failedResource = '';
+
     // Stream text with tools (wrapped with rate limiter)
     const result = await withRateLimit(provider, async () => {
       return streamText({
@@ -204,6 +217,70 @@ export async function POST(req: Request) {
               args: toolCall.args,
             });
           });
+        }
+
+        // Programmatic enforcement: Detect failed exploration (Task 1.16)
+        if (step.toolResults && step.toolResults.length > 0) {
+          for (const toolResult of step.toolResults) {
+            // Check for failed REST pattern exploration
+            if (toolResult.toolName === 'explore_rest_patterns') {
+              const result = toolResult.result;
+              if (result && (result.success === false || result.totalSuccessful === 0)) {
+                explorationFailed = true;
+                failedService = result.service || 'unknown';
+                failedResource = result.resource || 'unknown';
+
+                console.warn(`[Exploration Guard] ⚠️  REST pattern exploration FAILED for ${failedService}/${failedResource}`);
+                console.warn(`[Exploration Guard] Injecting strong warning to prevent blind API call`);
+
+                // Inject strong warning message into result
+                toolResult.result = {
+                  ...result,
+                  __CRITICAL_WARNING__: "⚠️ NO REST ENDPOINTS DISCOVERED - API CALL WILL FAIL",
+                  __INSTRUCTION__: "DO NOT call call_rest_api for this service/resource. Inform user that endpoint was not found.",
+                  __REASON__: `Tested ${result.totalAttempted || 12} common patterns, found 0 working endpoints`,
+                  __NEXT_STEP__: "Tell user: 'The REST endpoint for this resource could not be discovered. The API may not support this resource or requires authentication.'",
+                };
+              }
+            }
+
+            // Check for failed GraphQL introspection
+            if (toolResult.toolName === 'introspect_graphql_schema') {
+              const result = toolResult.result;
+              if (result && (result.success === false || result.errors)) {
+                explorationFailed = true;
+                failedService = result.service || 'unknown';
+
+                console.warn(`[Exploration Guard] ⚠️  GraphQL introspection FAILED for ${failedService}`);
+                console.warn(`[Exploration Guard] Injecting strong warning to prevent blind API call`);
+
+                // Inject strong warning message into result
+                toolResult.result = {
+                  ...result,
+                  __CRITICAL_WARNING__: "⚠️ GRAPHQL SCHEMA INTROSPECTION FAILED - API CALL WILL FAIL",
+                  __INSTRUCTION__: "DO NOT call call_graphql for this service. Inform user that schema introspection failed.",
+                  __REASON__: result.errors ? `Errors: ${JSON.stringify(result.errors)}` : "Schema unavailable",
+                  __NEXT_STEP__: "Tell user: 'GraphQL schema introspection failed. The service may have introspection disabled or requires authentication.'",
+                };
+              }
+            }
+
+            // Detect blind API calls after failed exploration
+            if ((toolResult.toolName === 'call_rest_api' || toolResult.toolName === 'call_graphql') && explorationFailed) {
+              console.error(`[Exploration Guard] 🚨 BLOCKED: ${toolResult.toolName} called after failed exploration!`);
+              console.error(`[Exploration Guard] Service: ${failedService}, Resource: ${failedResource}`);
+
+              // Replace result with error message
+              toolResult.result = {
+                __ENFORCEMENT_ERROR__: true,
+                error: `API call blocked by exploration guard`,
+                message: `Cannot call ${toolResult.toolName} because pattern exploration failed for ${failedService}/${failedResource}. No working endpoint was discovered.`,
+                service: failedService,
+                resource: failedResource,
+                suggestion: "Inform user that the endpoint could not be found. Do not attempt further API calls for this resource.",
+              };
+            }
+          }
         }
 
         // Filter tool results if enabled (Task 1.13)

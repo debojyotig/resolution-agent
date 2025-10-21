@@ -359,7 +359,7 @@
           "estimated_hours": 2,
           "actual_hours": 2,
           "description": "Repurposed RAG-focused sidebars to display token optimization decisions in real-time",
-          "git_commits": ["pending"],
+          "git_commits": ["4fe8e5b"],
           "files_created": ["checkpoints/TASK-1.15-ADAPTED-DEBUG-SIDEBARS.md"],
           "files_modified": ["components/LeftSidebar.tsx", "components/RightSidebar.tsx", "lib/tool-selector.ts", "lib/response-filter.ts", "lib/history-manager.ts", "docs/IMPLEMENTATION_PLAN.md"],
           "completion_date": "2025-10-21",
@@ -377,6 +377,45 @@
             "reason": "Browser events cannot be emitted from server-side code",
             "next_step": "Implement AI SDK streaming metadata or SSE endpoint"
           }
+        },
+        "1.16": {
+          "name": "Programmatic Exploration Guard",
+          "status": "complete",
+          "day": "5",
+          "time_slot": "evening",
+          "estimated_hours": 1,
+          "actual_hours": 1,
+          "description": "Programmatic enforcement to prevent blind API calls when pattern exploration fails",
+          "git_commits": ["pending"],
+          "files_created": ["checkpoints/TASK-1.16-PROGRAMMATIC-EXPLORATION-GUARD.md"],
+          "files_modified": ["app/api/chat/route.ts", "lib/tool-selector.ts", "docs/IMPLEMENTATION_PLAN.md"],
+          "completion_date": "2025-10-21",
+          "enhancements": [
+            "Stateful tracking of failed exploration attempts across steps",
+            "Detection of failed explore_rest_patterns (success: false, totalSuccessful: 0)",
+            "Detection of failed introspect_graphql_schema (success: false, errors)",
+            "Injection of __CRITICAL_WARNING__ fields into failed results",
+            "Replacement of blind API call results with __ENFORCEMENT_ERROR__",
+            "Console logging with [Exploration Guard] prefix",
+            "Added call_graphql to mandatory tools list"
+          ],
+          "problem_solved": {
+            "issue": "Agent called call_rest_api even when explore_rest_patterns returned no working endpoints",
+            "root_cause": "LLMs don't reliably follow conditional logic in prose, even with explicit CRITICAL warnings",
+            "solution": "Programmatic enforcement in onStepFinish callback - code beats prompts"
+          },
+          "benefits": [
+            "Reliable enforcement (code > prompts)",
+            "Visible warnings in tool results",
+            "Better user error messages",
+            "Console debugging logs",
+            "Graceful degradation"
+          ],
+          "limitations": [
+            "Cannot prevent call preemptively (onStepFinish runs after execution)",
+            "State only persists within single request",
+            "Blind API call still executes (cost incurred before blocking)"
+          ]
         }
       },
       "success_criteria": [
@@ -644,10 +683,22 @@
       "description": "Added manual conversation reset button in ChatArea footer to clear accumulated history"
     },
     {
-      "commit": "pending",
+      "commit": "4fe8e5b",
       "date": "2025-10-21",
       "message": "Task 1.15: Adapted Debug Sidebars for Token Optimization Visibility",
       "description": "Repurposed LeftSidebar and RightSidebar for token optimization debugging, UI complete with test buttons"
+    },
+    {
+      "commit": "8a2a897",
+      "date": "2025-10-21",
+      "message": "Fix: Add call_graphql to mandatory tools list",
+      "description": "Prevents NoSuchToolError when model needs GraphQL capability. Both call_rest_api and call_graphql now mandatory (2 + 3 semantic = 5 total)"
+    },
+    {
+      "commit": "pending",
+      "date": "2025-10-21",
+      "message": "Task 1.16: Programmatic Exploration Guard",
+      "description": "Programmatic enforcement to prevent blind API calls when explore_rest_patterns fails. Detects failures, injects warnings, blocks blind calls."
     }
   ],
 
@@ -711,7 +762,8 @@
       "checkpoints/TASK-1.11-UI-ENHANCEMENTS.md",
       "checkpoints/TASK-1.12-INTELLIGENT-TOOL-SELECTION.md",
       "checkpoints/TASK-1.13-RESPONSE-FILTERING.md",
-      "checkpoints/TASK-1.15-ADAPTED-DEBUG-SIDEBARS.md"
+      "checkpoints/TASK-1.15-ADAPTED-DEBUG-SIDEBARS.md",
+      "checkpoints/TASK-1.16-PROGRAMMATIC-EXPLORATION-GUARD.md"
     ],
     "research": [
       "https://github.com/anthropics/claude-quickstarts/tree/main/customer-support-agent"

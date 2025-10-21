@@ -1986,6 +1986,160 @@ NEXT_PUBLIC_INCLUDE_RIGHT_SIDEBAR=true  # Show API call history
 
 ---
 
+### Task 1.16: Programmatic Exploration Guard (Day 5 - Evening)
+
+**Objective**: Prevent blind API calls when pattern exploration fails by enforcing conditional logic programmatically instead of relying on model to follow instructions.
+
+**Problem**:
+Agent continued calling `call_rest_api` even when `explore_rest_patterns` returned `success: false` (no working endpoints found). System prompt instructions were ignored by the model.
+
+**Root Cause**:
+LLMs don't reliably follow conditional logic across multi-step reasoning, especially when:
+- Instructions are in prose format (even with explicit CRITICAL warnings)
+- Conditions depend on parsing tool results from previous steps
+- Model is under token pressure and may skip careful analysis
+
+**Solution**:
+Programmatic enforcement in `onStepFinish` callback to:
+1. Detect failed exploration attempts (REST patterns or GraphQL introspection)
+2. Inject strong warning messages into failed results
+3. Block/replace blind API call results if they occur after failed exploration
+
+**Implementation**:
+
+**Component 1: State Tracking (app/api/chat/route.ts lines 189-192)**
+```typescript
+// Track failed exploration attempts to prevent blind API calls (Task 1.16)
+let explorationFailed = false;
+let failedService = '';
+let failedResource = '';
+```
+
+**Component 2: Failed Exploration Detection (lines 222-266)**
+```typescript
+// Programmatic enforcement: Detect failed exploration
+if (step.toolResults && step.toolResults.length > 0) {
+  for (const toolResult of step.toolResults) {
+    // Check for failed REST pattern exploration
+    if (toolResult.toolName === 'explore_rest_patterns') {
+      const result = toolResult.result;
+      if (result && (result.success === false || result.totalSuccessful === 0)) {
+        explorationFailed = true;
+        failedService = result.service || 'unknown';
+        failedResource = result.resource || 'unknown';
+
+        console.warn(`[Exploration Guard] ⚠️  REST pattern exploration FAILED for ${failedService}/${failedResource}`);
+
+        // Inject strong warning message into result
+        toolResult.result = {
+          ...result,
+          __CRITICAL_WARNING__: "⚠️ NO REST ENDPOINTS DISCOVERED - API CALL WILL FAIL",
+          __INSTRUCTION__: "DO NOT call call_rest_api for this service/resource. Inform user that endpoint was not found.",
+          __REASON__: `Tested ${result.totalAttempted || 12} common patterns, found 0 working endpoints`,
+          __NEXT_STEP__: "Tell user: 'The REST endpoint for this resource could not be discovered. The API may not support this resource or requires authentication.'",
+        };
+      }
+    }
+
+    // Check for failed GraphQL introspection
+    if (toolResult.toolName === 'introspect_graphql_schema') {
+      const result = toolResult.result;
+      if (result && (result.success === false || result.errors)) {
+        explorationFailed = true;
+        failedService = result.service || 'unknown';
+
+        // Inject strong warning message into result
+        toolResult.result = {
+          ...result,
+          __CRITICAL_WARNING__: "⚠️ GRAPHQL SCHEMA INTROSPECTION FAILED - API CALL WILL FAIL",
+          __INSTRUCTION__: "DO NOT call call_graphql for this service. Inform user that schema introspection failed.",
+          __REASON__: result.errors ? `Errors: ${JSON.stringify(result.errors)}` : "Schema unavailable",
+          __NEXT_STEP__: "Tell user: 'GraphQL schema introspection failed. The service may have introspection disabled or requires authentication.'",
+        };
+      }
+    }
+  }
+}
+```
+
+**Component 3: Blind API Call Blocking (lines 268-283)**
+```typescript
+// Detect blind API calls after failed exploration
+if ((toolResult.toolName === 'call_rest_api' || toolResult.toolName === 'call_graphql') && explorationFailed) {
+  console.error(`[Exploration Guard] 🚨 BLOCKED: ${toolResult.toolName} called after failed exploration!`);
+  console.error(`[Exploration Guard] Service: ${failedService}, Resource: ${failedResource}`);
+
+  // Replace result with error message
+  toolResult.result = {
+    __ENFORCEMENT_ERROR__: true,
+    error: `API call blocked by exploration guard`,
+    message: `Cannot call ${toolResult.toolName} because pattern exploration failed for ${failedService}/${failedResource}. No working endpoint was discovered.`,
+    service: failedService,
+    resource: failedResource,
+    suggestion: "Inform user that the endpoint could not be found. Do not attempt further API calls for this resource.",
+  };
+}
+```
+
+**How It Works**:
+
+1. **Stateful Tracking**: Variables outside `streamText` maintain state across steps within a single request
+2. **Detection First**: When exploration fails, immediately inject warning fields into result
+3. **Replacement Second**: If blind API call happens anyway, replace the result with an error
+4. **Model Still Sees Results**: Model receives the modified results and can respond appropriately
+
+**Benefits**:
+
+✅ **Reliable**: Code enforcement beats prompt instructions
+✅ **Visible**: Warning fields show in tool results, making issue clear
+✅ **Logged**: Console warnings help debugging
+✅ **Backward Compatible**: Only activates when exploration fails
+✅ **Graceful**: Model can still explain the failure to user
+
+**Limitations**:
+
+- **Cannot Prevent Call**: `onStepFinish` runs AFTER tool execution, so we can't stop the call preemptively
+- **Cost Still Incurred**: Blind API call still happens (consumes tokens/API quota) before we replace result
+- **Single Request Scope**: State only tracked within one user request (doesn't persist across messages)
+
+**Future Enhancement** (if needed):
+If preventing the call entirely is critical, would need to:
+- Use `onToolCall` callback (not available in current AI SDK version)
+- Or implement custom tool routing layer
+- Or add server-side state management across messages
+
+**Expected Behavior**:
+
+**Before (Broken)**:
+```
+User: "Get members from orders API"
+→ explore_rest_patterns(orders, members) → success: false, totalSuccessful: 0
+→ call_rest_api(orders, /api/members) → 404 Not Found (waste of API call)
+→ Agent: "API returned 404 error"
+```
+
+**After (Fixed)**:
+```
+User: "Get members from orders API"
+→ explore_rest_patterns(orders, members) → success: false, __CRITICAL_WARNING__: "NO ENDPOINTS DISCOVERED"
+→ call_rest_api(orders, /api/members) → __ENFORCEMENT_ERROR__: "API call blocked by exploration guard"
+→ Agent: "The members endpoint could not be discovered for the orders service. The API may not support this resource."
+```
+
+**Files Modified**:
+- `app/api/chat/route.ts` - Added exploration guard logic (100 lines added)
+
+**Testing Strategy**:
+1. Query an endpoint that doesn't exist (e.g., "get members from spacex")
+2. Verify `explore_rest_patterns` returns success: false
+3. Confirm console shows `[Exploration Guard] ⚠️  REST pattern exploration FAILED`
+4. Check that blind `call_rest_api` is detected and blocked
+5. Verify agent explains failure to user instead of showing 404 error
+
+**Estimated Time**: 1 hour
+
+---
+
 ### Task 1.8: Integration Testing & General-Purpose Use Cases (Day 5)
 
 **Objective**: Test end-to-end chat flow and validate general-purpose use cases.
