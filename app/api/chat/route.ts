@@ -12,6 +12,7 @@ import {
   responseCache,
 } from '@/lib/universal-token-optimizer';
 import { getToolSelector } from '@/lib/tool-selector';
+import { getResponseFilter } from '@/lib/response-filter';
 
 /**
  * Resolution Agent Chat API Route
@@ -169,6 +170,15 @@ export async function POST(req: Request) {
 
     console.log('[Chat API] Using model:', provider, modelId || 'default');
 
+    // Initialize response filter if enabled
+    let responseFilter = null;
+    if (process.env.ENABLE_RESPONSE_FILTERING === 'true') {
+      console.log('[Chat API] Response filtering ENABLED - initializing...');
+      responseFilter = await getResponseFilter();
+    } else {
+      console.log('[Chat API] Response filtering DISABLED');
+    }
+
     // Stream text with tools (wrapped with rate limiter)
     const result = await withRateLimit(provider, async () => {
       return streamText({
@@ -180,7 +190,7 @@ export async function POST(req: Request) {
         maxTokens: 1000, // Reduced from 2000 to conserve tokens
         temperature: 0.7,
         maxRetries: 0, // Disable automatic retries to prevent token multiplication
-        onStepFinish: (step) => {
+        onStepFinish: async (step) => {
         console.log('[Chat API] Step finished:', {
           stepType: step.stepType,
           toolCallsCount: step.toolCalls?.length || 0,
@@ -195,6 +205,33 @@ export async function POST(req: Request) {
               args: toolCall.args,
             });
           });
+        }
+
+        // Filter tool results if enabled (Task 1.13)
+        if (responseFilter && step.toolResults && step.toolResults.length > 0) {
+          console.log('[Chat API] Filtering tool results...');
+
+          for (const toolResult of step.toolResults) {
+            try {
+              const { filtered, stats } = await responseFilter.filterResponse(
+                toolResult.toolName,
+                toolResult.result,
+                userMessage
+              );
+
+              console.log(`[Response Filter] ${toolResult.toolName}: ${stats.savingsPercent}% saved`);
+              console.log(`  - Original: ${stats.originalSize} chars`);
+              console.log(`  - Filtered: ${stats.filteredSize} chars`);
+              console.log(`  - Fields removed: ${stats.fieldsRemoved}`);
+              console.log(`  - Array items removed: ${stats.arrayItemsRemoved}`);
+
+              // Replace result with filtered version
+              toolResult.result = filtered;
+            } catch (error) {
+              console.error(`[Response Filter] Error filtering ${toolResult.toolName}:`, error);
+              // Keep original result on error
+            }
+          }
         }
 
         // Log tool results for debugging (AI SDK v4 format)
