@@ -24,7 +24,7 @@ let mcpClient: Client | null = null;
 
 /**
  * Get or create MCP client singleton instance
- * Connects to supply-chain-api-mcp via stdio transport
+ * Connects to omni-api-mcp via stdio transport
  *
  * @returns MCP Client instance
  */
@@ -36,7 +36,7 @@ export async function getMCPClient(): Promise<Client> {
 
   logger.info('Initializing MCP client connection...');
 
-  const mcpServerPath = process.env.MCP_SERVER_PATH || '../supply-chain-api-mcp/dist/index.js';
+  const mcpServerPath = process.env.MCP_SERVER_PATH || '../omni-api-mcp/dist/index.js';
 
   logger.debug(`MCP Server Path: ${mcpServerPath}`);
 

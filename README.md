@@ -8,7 +8,7 @@
 
 ## Overview
 
-The **Resolution Agent** is a **general-purpose AI assistant** built on the Model Context Protocol (MCP) for API exploration, data correlation, and pattern discovery. It uses supply-chain-api-mcp to interact with external APIs and learn from successful interactions.
+The **Resolution Agent** is a **general-purpose AI assistant** built on the Model Context Protocol (MCP) for API exploration, data correlation, and pattern discovery. It uses omni-api-mcp to interact with external APIs and learn from successful interactions.
 
 ### 🎯 Design Philosophy
 
@@ -67,8 +67,8 @@ ANTHROPIC_API_KEY=your-key-here
 # Available: claude-haiku-4-5-20251001 (recommended), claude-sonnet-4-5-20250929
 ANTHROPIC_MODEL=claude-haiku-4-5-20251001
 
-# MCP Server Path (path to supply-chain-api-mcp)
-MCP_SERVER_PATH=../supply-chain-api-mcp/dist/index.js
+# MCP Server Path (path to omni-api-mcp)
+MCP_SERVER_PATH=../omni-api-mcp/dist/index.js
 
 # Agent Configuration
 AGENT_MAX_STEPS=10

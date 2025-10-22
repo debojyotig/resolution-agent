@@ -1,6 +1,6 @@
 /**
  * EmbeddingGenerator - Generate text embeddings using @xenova/transformers
- * Copied from supply-chain-api-mcp with minimal modifications
+ * Copied from omni-api-mcp with minimal modifications
  * Uses Xenova/all-MiniLM-L6-v2 model (384-dimensional embeddings)
  * Runs locally, no API calls, privacy-first
  */

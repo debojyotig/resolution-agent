@@ -31,7 +31,9 @@ export async function countTokens(params: {
   tools?: any[];
 }): Promise<{ input_tokens: number }> {
   try {
-    const result = await anthropic.messages.countTokens({
+    // Note: countTokens is not available in current SDK version
+    // Using type assertion for future compatibility
+    const result = await (anthropic.messages as any).countTokens({
       model: params.model,
       messages: params.messages as any,
       system: params.system,

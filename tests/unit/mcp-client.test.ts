@@ -5,12 +5,12 @@ import { getMCPClient, getMCPTools, closeMCPClient } from '@/lib/mcp-client';
  * MCP Client Unit Tests
  *
  * These tests verify that the MCP client can:
- * 1. Connect to the supply-chain-api-mcp server
+ * 1. Connect to the omni-api-mcp server
  * 2. Discover tools dynamically
  * 3. Maintain singleton pattern
  *
  * Prerequisites:
- * - supply-chain-api-mcp must be built (npm run build in that project)
+ * - omni-api-mcp must be built (npm run build in that project)
  * - MCP_SERVER_PATH must be set in .env.local
  */
 describe('MCP Client', () => {
@@ -40,7 +40,7 @@ describe('MCP Client', () => {
     expect(Array.isArray(tools)).toBe(true);
     expect(tools.length).toBeGreaterThan(0);
 
-    // Verify expected tools from supply-chain-api-mcp
+    // Verify expected tools from omni-api-mcp
     const toolNames = tools.map((t) => t.name);
 
     // Check for core tools

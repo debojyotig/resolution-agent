@@ -18,7 +18,7 @@
     "dev:left": "NEXT_PUBLIC_INCLUDE_LEFT_SIDEBAR=true NEXT_PUBLIC_INCLUDE_RIGHT_SIDEBAR=false next dev",
     "dev:right": "NEXT_PUBLIC_INCLUDE_LEFT_SIDEBAR=false NEXT_PUBLIC_INCLUDE_RIGHT_SIDEBAR=true next dev",
     "dev:chat": "NEXT_PUBLIC_INCLUDE_LEFT_SIDEBAR=false NEXT_PUBLIC_INCLUDE_RIGHT_SIDEBAR=false next dev",
-    "rebuild-mcp": "cd ../supply-chain-api-mcp && npm run build",
+    "rebuild-mcp": "cd ../omni-api-mcp && npm run build",
     "dev:fresh": "npm run rebuild-mcp && npm run dev:full",
     "build:full": "npm run build",
     "build:left": "NEXT_PUBLIC_INCLUDE_LEFT_SIDEBAR=true NEXT_PUBLIC_INCLUDE_RIGHT_SIDEBAR=false next build",

@@ -58,7 +58,7 @@ export function getSettings(): AppSettings {
     // MCP Configuration
     mcpServerPath:
       process.env.MCP_SERVER_PATH ||
-      "../supply-chain-api-mcp/dist/index.js",
+      "../omni-api-mcp/dist/index.js",
 
     // UI Configuration
     appName:

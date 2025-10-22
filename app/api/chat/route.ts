@@ -316,16 +316,16 @@ export async function POST(req: Request) {
           console.log('[Chat API] Tool results received:', step.toolResults.length);
         }
       },
-      onError: (error) => {
+      onError: ({ error }) => {
         console.error('[Chat API] Streaming error:', error);
         console.error('[Chat API] Error type:', typeof error);
         console.error('[Chat API] Error keys:', error ? Object.keys(error) : 'null');
         console.error('[Chat API] Error details:', {
-          name: error?.name,
-          message: error?.message,
-          stack: error?.stack,
+          name: (error as any)?.name,
+          message: (error as any)?.message,
+          stack: (error as any)?.stack,
           cause: (error as any)?.cause,
-          toString: error?.toString?.(),
+          toString: (error as any)?.toString?.(),
         });
       },
       });

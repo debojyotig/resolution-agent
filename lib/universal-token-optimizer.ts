@@ -85,7 +85,9 @@ export class UniversalTokenCounter {
     }
 
     try {
-      const result = await this.anthropicClient.messages.countTokens({
+      // Note: countTokens is not available in current SDK version
+      // Using type assertion for future compatibility
+      const result = await (this.anthropicClient.messages as any).countTokens({
         model: params.model,
         messages: params.messages,
         system: params.system,
